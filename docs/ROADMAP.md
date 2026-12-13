@@ -42,7 +42,7 @@
 - `.gitignore`, `.env.example`, `README.md`, 폴더 구조
 
 **할 일**
-- [ ] Claude Code 설치: `curl -fsSL https://claude.ai/install.sh | bash` → 새 터미널에서 `claude --version`
+- [x] Claude Code 설치: `curl -fsSL https://claude.ai/install.sh | bash` → 새 터미널에서 `claude --version`
 - [x] uv 설치: `brew install uv` (또는 `curl -LsSf https://astral.sh/uv/install.sh | sh`)
 - [x] 프로젝트 초기화 (Claude Code에 맡겨도 됨)
   ```bash
@@ -52,7 +52,7 @@
   uv add anthropic python-dotenv
   ```
 - [x] Console(platform.claude.com)에서 API 키 발급 → `.env.example`을 `.env`로 복사해서 값 채우기 (**직접**, Claude Code는 `.env`를 못 읽게 설정됨)
-- [ ] Console에서 월 사용 한도(spend limit)를 낮게 설정한다.
+- [x] Console에서 월 사용 한도(spend limit)를 낮게 설정한다.
 
 **Claude Code 프롬프트**
 > "docs/ROADMAP.md와 CLAUDE.md를 읽고, 0단계 체크리스트 중 빠진 게 있는지 확인해 줘."
