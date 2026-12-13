@@ -1,0 +1,69 @@
+# Mini Pickle
+
+웹 작업을 대신 수행하는 브라우저 에이전트. 학습 목적의 개인 포트폴리오 프로젝트.
+목표: 승인 없이 위험한 행동을 하지 않고, 결과를 검증해서 보고하며, 비밀번호를 AI 모델에 노출하지 않는 에이전트.
+
+진행 계획은 `docs/ROADMAP.md`를 따른다. 작업을 시작하기 전에 현재 단계를 확인할 것.
+
+## 나에 대해
+- 에이전트 개발은 처음이다. ROADMAP 순서대로 공부하면서 진행한다.
+- Python에는 익숙하다. tool use, Playwright, MCP, Agent SDK는 처음이다.
+- 설명은 한국어로, 실행 순서대로 단계별 중간 결과를 보여 주는 방식을 선호한다.
+
+## 작업 규칙 (중요)
+- ROADMAP에서 ✍️ 표시된 부분과 `agent/`, `mcp_servers/` 폴더의 핵심 로직은 내가 직접 작성한다.
+  - 이 영역에서는 코드를 대신 쓰지 말고 개념 설명, 힌트, 리뷰만 해 줘.
+  - 내가 "직접 써 줘"라고 명시하면 그때만 작성한다.
+- 🤖 표시된 부분(`sites/`, `ui/`, `bench/runner.py`, `bench/report.py`, Docker, 트레이싱 설정, 테스트 초안)은 작성해도 된다.
+- 코드를 쓰기 전에 무엇을 왜 하는지 3줄 이내로 먼저 설명한다.
+- 새 개념이 나오면 `docs/learning-notes.md`에 한 단락으로 정리해 줘.
+- 리뷰 요청 시: 버그, 무한 루프, 비용 낭비, 보안(비밀값 노출) 순으로 본다.
+
+## 기술 스택
+- Python 3.11+, uv
+- LLM: anthropic SDK (Claude API). 개발 중에는 `.env`의 `MODEL_DEV`(Haiku 계열), 평가 때만 `MODEL_EVAL`(Sonnet 계열)
+- 브라우저: Playwright (Python), 관찰은 aria snapshot 우선
+- 도구 연결: MCP (Python `mcp` SDK, FastMCP)
+- 프레임워크: Claude Agent SDK (6단계부터, v2)
+- 트레이싱: Langfuse
+- 데모 사이트: FastAPI + Jinja + SQLite
+- 금고: cryptography(Fernet) + keyring(macOS 키체인)
+- 테스트: pytest
+- 배포: Docker, docker compose
+
+## 폴더 구조
+```
+learn/          1~3단계 학습용 스크립트
+agent/v1/       직접 구현한 에이전트 (✍️)
+agent/v2/       Agent SDK 기반 에이전트 (✍️)
+agent/guard/    권한 정책 (✍️)
+agent/vault/    자격증명 금고 (✍️)
+agent/verifier.py
+mcp_servers/    브라우저·금고 MCP 서버 (✍️)
+sites/market/   데모 쇼핑몰 (🤖)
+sites/table/    데모 예약 사이트 (🤖)
+bench/          과제 YAML(✍️), runner·report(🤖)
+ui/             채팅·승인 UI (🤖)
+tests/          pytest
+docs/           ROADMAP, learning-notes, failures, results
+```
+
+## 보안
+- `.env`의 API 키는 읽거나 출력하지 않는다.
+- 실제 상용 사이트(네이버, 쿠팡, 코레일 등)를 대상으로 하는 코드는 작성하지 않는다. 대상은 `sites/`의 데모 사이트와 자동화 연습용 사이트(saucedemo 등)뿐이다.
+- 보안문자를 자동으로 푸는 코드는 작성하지 않는다. 항상 사람에게 넘긴다.
+- 비밀값은 로그, 트레이스, LLM 입력 어디에도 평문으로 남기지 않는다.
+
+## 진행 상황
+- [x] 0 환경 준비
+- [ ] 1 Claude API 기초
+- [ ] 2 Tool use 루프
+- [ ] 3 Playwright 기초
+- [ ] 4 v1 브라우저 에이전트 + 트레이싱
+- [ ] 5 데모 사이트
+- [ ] 6 MCP 서버 + Agent SDK(v2)
+- [ ] 7 Guard
+- [ ] 8 금고 + Redactor
+- [ ] 9 검증기 + 벤치 + 실험
+- [ ] 10 Docker + UI + 마무리
+- [ ] 11 (선택) Web Bot Auth

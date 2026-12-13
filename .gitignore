@@ -1,0 +1,24 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# data / runtime
+*.db
+*.sqlite3
+bench/runs/
+traces/
+
+# os / editor
+.DS_Store
+.vscode/
+.idea/
+
+# claude code personal settings
+.claude/settings.local.json
