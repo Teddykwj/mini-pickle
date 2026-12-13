@@ -10,16 +10,18 @@
   - ✍️ = 내가 직접 작성 (학습 핵심. Claude Code는 설명, 힌트, 리뷰만)
   - 🤖 = Claude Code에 맡겨도 됨 (학습 비핵심)
 - 단계가 끝날 때마다 `docs/learning-notes.md`에 배운 것을 정리하고, 실패한 것은 `docs/failures.md`에 적는다.
+- **버리는 코드는 없다.** 연습용 스크립트를 따로 만들지 않고, 단계마다 mini-pickle의 실제 부품을 하나씩 만들면서 개념을 배운다. 실험은 그 부품을 써서 한다.
+- **뼈대는 함께, 몸통은 직접.** 파일·시그니처·docstring·실패하는 테스트는 Claude Code와 의논해서 정하고(🤖 작성 가능), 함수의 핵심 로직은 내가 쓴다(✍️). 그다음 Claude Code가 리뷰한다.
 
 ## 전체 일정 (약 10~11주)
 
 | 단계 | 내용 | 기간 | 구분 |
 |---|---|---|---|
 | 0 | 환경 준비 | 반나절 | 🤖 |
-| 1 | Claude API 기초 | 2~3일 | ✍️ |
-| 2 | Tool use 에이전트 루프 | 3~4일 | ✍️ |
-| 3 | Playwright 기초 | 2~3일 | ✍️ |
-| 4 | 첫 브라우저 에이전트 + 트레이싱 | 1주 | ✍️ |
+| 1 | LLM 모듈 (Claude API 기초) | 2~3일 | ✍️ |
+| 2 | 에이전트 루프 (Tool use) | 3~4일 | ✍️ |
+| 3 | 브라우저 모듈 (Playwright 기초) | 2~3일 | ✍️ |
+| 4 | v1 에이전트 조립 + 트레이싱 | 1주 | ✍️ |
 | 5 | 데모 사이트 | 3~5일 | 🤖 |
 | 6 | MCP 서버 + 프레임워크 재구현 | 1주 | ✍️ |
 | 7 | Guard (권한 정책) | 1주 | ✍️ |
@@ -66,70 +68,81 @@
 
 ---
 
-## 1단계. Claude API 기초 (2~3일) ✍️
+## 1단계. LLM 모듈 — Claude API 기초 (2~3일) ✍️
 
-**목표:** LLM API를 직접 호출하고, "API는 기억이 없다"는 걸 체감한다.
+**목표:** mini-pickle의 첫 부품인 LLM 호출 모듈을 만들면서 "API는 기억이 없다"는 걸 체감한다.
+
+**만드는 부품:** `agent/v1/llm.py`
+- 앞으로 에이전트의 **모든 LLM 호출이 이 한 곳을 지난다.** 4단계 트레이싱과 8단계 Redactor가 여기에 꽂힌다.
 
 **배울 개념**
-- messages API의 구조: `role`(user/assistant), `content`
+- messages API의 구조: `role`(user/assistant), `content`(블록 리스트)
 - system 프롬프트
 - 무상태(stateless): 대화 기록은 내가 리스트로 들고 다니며 매번 전부 보낸다
 - `max_tokens`, `usage`(input/output 토큰), 비용 계산
 - 스트리밍
 
-**할 일** (`learn/01_chat.py`)
-- [ ] 한 번 질문하고 답 받기
-- [ ] 터미널 챗봇: 대화 기록 리스트를 유지하며 반복
-- [ ] 매 턴마다 input/output 토큰 수 출력
+**할 일**
+- [ ] 뼈대 의논: `llm.py`가 무엇을 받고 무엇을 돌려줄지, 대화 기록은 누가 들고 있을지 함께 정한다
+- [ ] 🤖 뼈대 작성: 파일, 시그니처, docstring, 실패하는 테스트(`tests/test_llm.py`, API를 부르지 않는 가짜 클라이언트 사용)
+- [ ] ✍️ 몸통 작성: 호출, 응답에서 text 꺼내기, 토큰·비용 누적
+- [ ] ✍️ 개발용 대화 CLI `agent/v1/chat.py`: `llm.py`로 터미널 대화 (`/reset`, `/quit`, 매 턴 `[turn N] in=… out=…` 출력)
 - [ ] system 프롬프트를 바꿔 가며 말투와 역할이 달라지는지 실험
-- [ ] 스트리밍 버전 만들기
+- [ ] 스트리밍 지원
 
 **Claude Code 프롬프트**
-> "1단계를 시작할 거야. messages API와 '무상태'의 의미를 설명하고, learn/01_chat.py 과제를 3개의 작은 단계로 나눠 줘. 코드는 쓰지 마."
+> "1단계 llm.py의 뼈대를 같이 잡자. 선택지와 장단점을 보여 주고, 정해지면 시그니처와 테스트만 써 줘."
+> (구현 후) "llm.py를 리뷰해 줘."
 
 **완료 기준 (확인할 중간 결과)**
-1. 첫 질문 "내 이름은 원준이야" → 두 번째 질문 "내 이름이 뭐야?" → 정답
-2. 대화 기록 리스트를 비우고 다시 물으면 → 모름 (무상태 확인)
-3. 대화가 길어질수록 input 토큰이 계속 늘어나는 것을 숫자로 확인 → `learning-notes.md`에 기록
+1. `uv run pytest tests/test_llm.py` 통과
+2. `uv run python -m agent.v1.chat`에서 "내 이름은 원준이야" → "내 이름이 뭐야?" → 정답
+3. `/reset` 후 다시 물으면 → 모름 (무상태 확인)
+4. 대화가 길어질수록 input 토큰이 계속 늘어나는 것을 숫자로 확인 → `learning-notes.md`에 기록
 
-**커밋:** `learn: 1단계 Claude API 챗봇`
+**커밋:** `feat: LLM 모듈과 개발용 대화 CLI`
 
 ---
 
-## 2단계. Tool use 에이전트 루프 (3~4일) ✍️ ★가장 중요
+## 2단계. 에이전트 루프 — Tool use (3~4일) ✍️ ★가장 중요
 
-**목표:** "에이전트 = LLM + 도구 + 반복문"을 직접 구현한다.
+**목표:** "에이전트 = LLM + 도구 + 반복문"을 mini-pickle의 진짜 루프로 구현한다.
+
+**만드는 부품:** `agent/v1/loop.py`(에이전트 루프), `agent/v1/tools.py`(도구 등록 구조)
+- 4단계에서 브라우저 도구를 등록하기만 하면 v1 에이전트가 되도록, 도구 종류와 무관하게 만든다.
 
 **배울 개념**
 - 도구 정의: `name`, `description`, `input_schema`(JSON Schema)
 - `stop_reason == "tool_use"`일 때 응답 안의 `tool_use` 블록(`id`, `name`, `input`)
 - 도구 실행 결과를 `tool_result`(`tool_use_id`로 짝 맞춤)로 user 메시지에 담아 다시 보내기
-- 한 응답에 도구 호출이 여러 개 오는 경우
+- 한 응답에 도구 호출이 여러 개 오는 경우 (결과는 한 user 메시지에 모아서)
 - 도구 에러는 `is_error: true`로 돌려주기
 - 최대 반복 횟수(step budget), 무한 루프 방지
 
-**할 일** (`learn/02_tools.py`)
-- [ ] 가짜 도구 3개: `get_weather(city)`, `calculator(expression)`, `save_memo(text)`
-- [ ] 루프 구현
+**할 일**
+- [ ] 뼈대 의논: 도구를 어떻게 등록할지, 루프가 무엇을 돌려줄지(최종 답, 단계 기록) 함께 정한다
+- [ ] 🤖 뼈대 작성: 시그니처, docstring, `tests/test_loop.py`(가짜 LLM 응답으로 루프 순서 검증, API 호출 없음)
+- [ ] ✍️ 루프 구현
   ```
   while step < MAX_STEPS:
       응답 = LLM(대화기록, 도구목록)
-      if 도구 호출 없음: 최종 답 출력 후 종료
+      if 도구 호출 없음: 최종 답 반환
       각 tool_use 실행 → tool_result 모아서 대화기록에 추가
   ```
 - [ ] 매 반복마다 `[step 2] tool=calculator input={...} → result=...` 형태로 로그 출력
-- [ ] `MAX_STEPS = 10`
+- [ ] 연습용 가짜 도구 3개는 `tests/`에만 둔다: `get_weather(city)`, `calculator(expression)`, `save_memo(text)`
 - [ ] 실험 3개 → `learning-notes.md`에 결과 기록
   - 도구 description을 엉터리로 바꾸면?
   - 도구가 에러를 내면 LLM이 어떻게 회복하나?
   - 모호한 요청("메모 좀 해줘")을 주면?
 
 **Claude Code 프롬프트**
-> "2단계 tool use 루프 개념을 설명해 줘. 특히 tool_use와 tool_result가 메시지 리스트에 어떤 순서로 쌓이는지 예시 JSON으로 보여 줘. 코드는 쓰지 마."
-> (구현 후) "learn/02_tools.py를 리뷰해 줘. 무한 루프 가능성, tool_use_id 매칭 실수, 에러 처리 위주로."
+> "2단계 tool use 루프 개념을 설명해 줘. 특히 tool_use와 tool_result가 메시지 리스트에 어떤 순서로 쌓이는지 예시 JSON으로 보여 줘. 그다음 loop.py 뼈대를 같이 잡자."
+> (구현 후) "loop.py를 리뷰해 줘. 무한 루프 가능성, tool_use_id 매칭 실수, 에러 처리 위주로."
 
 **완료 기준**
-- 요청 "서울 날씨 확인하고 기온을 화씨로 바꿔서 메모에 저장해" → 로그에 아래 순서가 보임
+- `uv run pytest tests/test_loop.py` 통과
+- 가짜 도구로 실제 모델을 돌려 "서울 날씨 확인하고 기온을 화씨로 바꿔서 메모에 저장해" → 로그에 아래 순서가 보임
   ```
   [step 1] get_weather {"city": "서울"} → 3°C
   [step 2] calculator {"expression": "3*9/5+32"} → 37.4
@@ -138,13 +151,16 @@
   ```
 - 대화기록을 JSON으로 덤프해서 tool_use와 tool_result의 짝을 눈으로 확인
 
-**커밋:** `learn: 2단계 tool use 에이전트 루프`
+**커밋:** `feat: 에이전트 루프와 도구 등록 구조`
 
 ---
 
-## 3단계. Playwright 기초, AI 없이 (2~3일) ✍️
+## 3단계. 브라우저 모듈 — Playwright 기초 (2~3일) ✍️
 
-**목표:** 사람이 짠 브라우저 자동화 스크립트의 한계를 체감한다.
+**목표:** 에이전트가 쓸 브라우저 부품을 만들고, 사람이 짠 자동화 스크립트의 한계를 체감한다.
+
+**만드는 부품:** `agent/v1/browser.py` (Playwright 래퍼)
+- 4단계 도구와 6단계 MCP 서버가 이 모듈을 그대로 재사용한다.
 
 **설치**
 ```bash
@@ -158,25 +174,30 @@ uv run playwright install chromium
 - headless와 headed 모드
 - `playwright codegen`: 내가 클릭하는 걸 코드로 녹화
 - 접근성 트리: `page.locator("body").aria_snapshot()`, HTML보다 훨씬 짧고 의미 중심
+- 동기 API와 비동기 API (MCP 서버는 비동기를 쓴다)
 
-**할 일** (`learn/03_script.py`)
-- [ ] 자동화 연습용 사이트 saucedemo.com (공개 테스트 계정: `standard_user` / `secret_sauce`)
+**할 일**
+- [ ] 뼈대 의논: 브라우저를 열고 닫는 수명 관리, 노출할 동작(이동, 스냅샷, 클릭, 입력), 동기/비동기 선택
+- [ ] 🤖 뼈대 작성: 시그니처, docstring, `tests/test_browser.py`(로컬 HTML 파일로 동작 확인)
+- [ ] ✍️ 몸통 작성
+- [ ] ✍️ `browser.py`만 써서 saucedemo.com 흐름을 사람이 짠 순서대로 실행 (공개 테스트 계정: `standard_user` / `secret_sauce`)
   - 로그인 → 가장 싼 상품 장바구니 담기 → 결제 정보 입력 → **Finish 직전에 멈춤**
 - [ ] `uv run playwright codegen https://www.saucedemo.com`으로 녹화해 보고 내 코드와 비교
 - [ ] 같은 페이지의 HTML 길이와 aria snapshot 길이 비교
 
 **완료 기준**
-- headed 모드로 처음부터 끝까지 자동 진행되는 걸 눈으로 확인
+- `uv run pytest tests/test_browser.py` 통과
+- headed 모드로 saucedemo 흐름이 처음부터 끝까지 자동 진행되는 걸 눈으로 확인
 - `learning-notes.md`에 "HTML ○○자 vs aria snapshot ○○자" 기록
-- 선택자 하나를 일부러 바꿔서 스크립트가 깨지는 것 확인 → "왜 에이전트가 필요한가" 한 단락 정리
+- 선택자 하나를 일부러 바꿔서 흐름이 깨지는 것 확인 → "왜 에이전트가 필요한가" 한 단락 정리
 
-**커밋:** `learn: 3단계 Playwright 스크립트`
+**커밋:** `feat: Playwright 브라우저 모듈`
 
 ---
 
-## 4단계. 첫 브라우저 에이전트 + 트레이싱 (1주) ✍️
+## 4단계. v1 브라우저 에이전트 조립 + 트레이싱 (1주) ✍️
 
-**목표:** 2단계 루프에 3단계 브라우저를 도구로 연결한다. 처음부터 트레이싱을 붙인다.
+**목표:** 1~3단계에서 만든 부품(LLM 모듈, 루프, 브라우저)을 연결해 v1 에이전트를 완성한다. 처음부터 트레이싱을 붙인다.
 
 **배울 개념**
 - 관찰(observation) 설계: LLM에게 페이지를 어떻게 보여줄 것인가 (클릭 가능한 요소에 번호 `[ref]` 붙이기)
@@ -185,10 +206,10 @@ uv run playwright install chromium
 - 트레이싱: LLM 호출, 도구 호출, 토큰, 지연 시간을 트리 구조로 기록
 
 **할 일** (`agent/v1/`)
-- [ ] `tools.py`: `navigate(url)`, `snapshot()`, `click(ref)`, `type(ref, text)`, `done(summary)`
-- [ ] `snapshot()`: aria snapshot 또는 클릭 가능한 요소 목록에 `[1]`, `[2]` 번호를 붙여 반환
-- [ ] `loop.py`: 2단계 루프 재사용
-- [ ] 트레이싱: Langfuse 연결 🤖 (클라우드 무료 플랜 또는 docker로 직접 실행)
+- [ ] 관찰 설계: `browser.py`의 스냅샷에 `[1]`, `[2]` 번호를 붙이고, 번호로 요소를 찾는 기능 추가
+- [ ] 브라우저 도구 5개를 2단계 도구 등록 구조에 등록: `navigate(url)`, `snapshot()`, `click(ref)`, `type(ref, text)`, `done(summary)`
+- [ ] 실행 진입점 `agent/v1/run.py`: `uv run python -m agent.v1.run "과제 문장"`
+- [ ] 트레이싱: Langfuse 연결 🤖 (클라우드 무료 플랜 또는 docker로 직접 실행). `llm.py`와 루프에 꽂는 래퍼만 만든다
 - [ ] saucedemo 과제 5개 작성 및 실행
   - 가장 싼 상품 담기 / 특정 상품 2개 담기 / 장바구니 비우기 / 결제 직전까지 / 상품 가격 비교 후 답하기
 - [ ] 실패 사례를 `docs/failures.md`에 유형별로 기록
@@ -243,7 +264,7 @@ uv run playwright install chromium
   - 도구 허용 목록, 권한 모드, hooks(도구 실행 전후 가로채기)
 
 **할 일**
-- [ ] 6-1. `mcp_servers/browser_server.py`: v1 브라우저 도구 5개를 MCP 서버로 노출 (`uv add mcp`, FastMCP 사용)
+- [ ] 6-1. `mcp_servers/browser_server.py`: v1 브라우저 도구 5개를 MCP 서버로 노출 (`agent/v1/browser.py` 재사용, `uv add mcp`, FastMCP 사용)
 - [ ] 6-2. Claude Code에 내 MCP 서버 연결해서 테스트
   ```bash
   claude mcp add mini-pickle-browser -- uv run mcp_servers/browser_server.py
@@ -319,7 +340,7 @@ uv run playwright install chromium
   3. 복호화 → Playwright로 직접 입력
   4. LLM에는 "입력 완료"만 반환
 - [ ] 감사 로그 테이블: SQLite 트리거로 UPDATE/DELETE 금지
-- [ ] Redactor: LLM 요청·응답과 Langfuse 트레이스 모두에 적용
+- [ ] Redactor: LLM 요청·응답과 Langfuse 트레이스 모두에 적용 (v1은 `agent/v1/llm.py` 한 곳, v2는 hook)
 - [ ] 누출 테스트 (pytest): 모든 과제를 돌린 뒤 저장된 LLM 입출력 전체에서 비밀값 검색 → 0건이어야 통과
 
 **완료 기준**

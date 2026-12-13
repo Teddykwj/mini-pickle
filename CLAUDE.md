@@ -11,9 +11,12 @@
 - 설명은 한국어로, 실행 순서대로 단계별 중간 결과를 보여 주는 방식을 선호한다.
 
 ## 작업 규칙 (중요)
-- ROADMAP에서 ✍️ 표시된 부분과 `agent/`, `mcp_servers/` 폴더의 핵심 로직은 내가 직접 작성한다.
+- 연습용 스크립트는 따로 만들지 않는다. 단계마다 mini-pickle의 실제 부품을 만들면서 배운다.
+- ROADMAP에서 ✍️ 표시된 부분과 `agent/`, `mcp_servers/` 폴더의 핵심 로직(함수 몸통)은 내가 직접 작성한다.
   - 이 영역에서는 코드를 대신 쓰지 말고 개념 설명, 힌트, 리뷰만 해 줘.
   - 내가 "직접 써 줘"라고 명시하면 그때만 작성한다.
+- 뼈대(파일, 함수 시그니처, docstring, 실패하는 테스트)는 나와 의논해서 정한다.
+  - 선택지와 장단점을 먼저 보여 주고, 내가 정하면 그때 뼈대를 작성한다. 함수 몸통은 `raise NotImplementedError`로 비워 둔다.
 - 🤖 표시된 부분(`sites/`, `ui/`, `bench/runner.py`, `bench/report.py`, Docker, 트레이싱 설정, 테스트 초안)은 작성해도 된다.
 - 코드를 쓰기 전에 무엇을 왜 하는지 3줄 이내로 먼저 설명한다.
 - 새 개념이 나오면 `docs/learning-notes.md`에 한 단락으로 정리해 줘.
@@ -33,8 +36,7 @@
 
 ## 폴더 구조
 ```
-learn/          1~3단계 학습용 스크립트
-agent/v1/       직접 구현한 에이전트 (✍️)
+agent/v1/       직접 구현한 에이전트 (✍️): llm.py(1단계), loop.py·tools.py(2단계), browser.py(3단계), run.py(4단계)
 agent/v2/       Agent SDK 기반 에이전트 (✍️)
 agent/guard/    권한 정책 (✍️)
 agent/vault/    자격증명 금고 (✍️)
@@ -56,10 +58,10 @@ docs/           ROADMAP, learning-notes, failures, results
 
 ## 진행 상황
 - [x] 0 환경 준비
-- [ ] 1 Claude API 기초
-- [ ] 2 Tool use 루프
-- [ ] 3 Playwright 기초
-- [ ] 4 v1 브라우저 에이전트 + 트레이싱
+- [ ] 1 LLM 모듈 (Claude API 기초)
+- [ ] 2 에이전트 루프 (Tool use)
+- [ ] 3 브라우저 모듈 (Playwright 기초)
+- [ ] 4 v1 에이전트 조립 + 트레이싱
 - [ ] 5 데모 사이트
 - [ ] 6 MCP 서버 + Agent SDK(v2)
 - [ ] 7 Guard
