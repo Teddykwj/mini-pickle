@@ -20,6 +20,8 @@
 - 🤖 표시된 부분(`sites/`, `ui/`, `bench/runner.py`, `bench/report.py`, Docker, 트레이싱 설정, 테스트 초안)은 작성해도 된다.
 - 코드를 쓰기 전에 무엇을 왜 하는지 3줄 이내로 먼저 설명한다.
 - 새 개념이 나오면 `docs/learning-notes.md`에 한 단락으로 정리해 줘.
+- 설계 결정을 함께 내리면 `docs/decisions.md`에 양식대로 한 건 추가해 줘.
+- 단계를 마칠 때는 ROADMAP의 "단계 마무리 체크리스트"를 같이 점검해 줘. 단, 회고의 "면접에서 설명한다면"은 내가 직접 쓴다.
 - 리뷰 요청 시: 버그, 무한 루프, 비용 낭비, 보안(비밀값 노출) 순으로 본다.
 
 ## 기술 스택
@@ -47,7 +49,7 @@ sites/table/    데모 예약 사이트 (🤖)
 bench/          과제 YAML(✍️), runner·report(🤖)
 ui/             채팅·승인 UI (🤖)
 tests/          pytest
-docs/           ROADMAP, learning-notes, failures, results
+docs/           ROADMAP, learning-notes, decisions, failures, results, assets/(스크린샷)
 ```
 
 ## 보안
