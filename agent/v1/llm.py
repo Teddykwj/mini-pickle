@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import anthropic
 from anthropic.types import Message, MessageParam
@@ -49,7 +49,7 @@ def text_of(message: Message) -> str:
     `type == "text"`인 블록의 text만 순서대로 이어 붙여 돌려준다.
     text 블록이 하나도 없으면 빈 문자열을 돌려준다.
     """
-    raise NotImplementedError
+    return "".join(block.text for block in message.content if block.type == "text")
 
 
 class LLM:
@@ -74,17 +74,49 @@ class LLM:
             client: 테스트에서 가짜 클라이언트를 넣기 위한 자리 (의존성 주입).
                 None이면 `anthropic.Anthropic()`을 만든다. API 키는 환경변수에서 읽힌다.
         """
-        raise NotImplementedError
+        if model not in PRICES_PER_MTOK:
+            raise ValueError(
+                f"단가를 모르는 모델입니다: {model!r}. PRICES_PER_MTOK에 추가하세요."
+            )
+
+        self.model = model
+        self.system = system
+        self.max_tokens = max_tokens
+        self.client = client if client is not None else anthropic.Anthropic()
+        self._usage = Usage()
 
     @property
     def total_usage(self) -> Usage:
         """이 객체로 지금까지 호출한 모든 요청의 토큰 합계."""
-        raise NotImplementedError
+        return replace(self._usage)
 
     @property
     def total_cost(self) -> float:
         """`total_usage`를 `PRICES_PER_MTOK`의 단가로 계산한 누적 비용 (USD)."""
-        raise NotImplementedError
+        input_price, output_price = PRICES_PER_MTOK[self.model]
+        return (
+            self._usage.input_tokens * input_price
+            + self._usage.output_tokens * output_price
+        ) / 1_000_000
+
+    def _request_kwargs(self, messages: list[MessageParam]) -> dict:
+        """API 요청 인자를 만든다. send와 stream이 같이 쓴다.
+
+        system이 None이면 키 자체를 넣지 않는다.
+        """
+        kwargs: dict = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "messages": messages,
+        }
+        if self.system is not None:
+            kwargs["system"] = self.system
+        return kwargs
+
+    def _record_usage(self, response: Message) -> None:
+        """응답 하나의 토큰 수를 누적값에 더한다. send와 stream이 같이 쓴다."""
+        self._usage.input_tokens += response.usage.input_tokens
+        self._usage.output_tokens += response.usage.output_tokens
 
     def send(self, messages: list[MessageParam]) -> Message:
         """대화 기록 전체를 보내고 응답 하나를 받는다.
@@ -93,7 +125,9 @@ class LLM:
         - 응답의 usage를 누적한다.
         - 받은 `Message`를 그대로 돌려준다.
         """
-        raise NotImplementedError
+        response = self.client.messages.create(**self._request_kwargs(messages))
+        self._record_usage(response)
+        return response
 
     def stream(
         self,
@@ -106,4 +140,10 @@ class LLM:
         - 스트림이 끝나면 완성된 `Message`를 돌려주고, 그 usage를 누적한다.
         - `send`와 마찬가지로 `messages`를 수정하지 않는다.
         """
-        raise NotImplementedError
+        with self.client.messages.stream(**self._request_kwargs(messages)) as stream:
+            for text in stream.text_stream:
+                on_text(text)
+            response = stream.get_final_message()
+
+        self._record_usage(response)
+        return response
