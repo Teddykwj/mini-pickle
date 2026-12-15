@@ -1,76 +1,15 @@
 """agent/v1/llm.py 테스트.
 
-진짜 API를 부르지 않는다. `FakeClient`가 `anthropic.Anthropic`인 척하면서
-(1) 어떤 인자로 호출됐는지 기록하고 (2) 미리 정해 둔 응답을 돌려준다.
-그래서 돈이 들지 않고, 매번 같은 결과가 나온다.
+진짜 API를 부르지 않는다. 가짜 클라이언트는 tests/fakes.py에 있다.
 """
 
 import copy
 
 import pytest
-from anthropic.types import Message, TextBlock, ThinkingBlock, Usage as ApiUsage
+from anthropic.types import TextBlock, ThinkingBlock
 
 from agent.v1.llm import LLM, Usage, text_of
-
-MODEL = "claude-haiku-5-5"
-
-
-# ---------- 테스트 대역(test double) ----------
-
-
-def make_message(*blocks, input_tokens=10, output_tokens=5) -> Message:
-    """API가 돌려줄 법한 Message 객체를 만든다."""
-    return Message(
-        id="msg_test",
-        type="message",
-        role="assistant",
-        model=MODEL,
-        content=list(blocks) or [TextBlock(type="text", text="안녕하세요")],
-        stop_reason="end_turn",
-        stop_sequence=None,
-        usage=ApiUsage(input_tokens=input_tokens, output_tokens=output_tokens),
-    )
-
-
-class FakeStream:
-    """`client.messages.stream(...)`이 돌려주는 객체 흉내. `with` 문으로 쓴다."""
-
-    def __init__(self, chunks: list[str], final: Message):
-        self.text_stream = iter(chunks)
-        self._final = final
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def get_final_message(self) -> Message:
-        return self._final
-
-
-class FakeMessages:
-    def __init__(self, responses: list[Message], chunks: list[str]):
-        self._responses = list(responses)
-        self._chunks = chunks
-        self.calls: list[dict] = []  # 호출될 때 받은 인자들
-
-    def create(self, **kwargs) -> Message:
-        self.calls.append(kwargs)
-        return self._responses.pop(0)
-
-    def stream(self, **kwargs) -> FakeStream:
-        self.calls.append(kwargs)
-        return FakeStream(self._chunks, self._responses.pop(0))
-
-
-class FakeClient:
-    def __init__(self, *responses: Message, chunks: list[str] | None = None):
-        self.messages = FakeMessages(list(responses), chunks or [])
-
-
-def user(text: str) -> dict:
-    return {"role": "user", "content": text}
+from tests.fakes import MODEL, FakeClient, make_message, user
 
 
 # ---------- text_of ----------
