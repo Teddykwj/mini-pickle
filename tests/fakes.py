@@ -5,12 +5,12 @@
 응답 자리에 예외 객체를 넣으면 그 호출에서 예외를 낸다 (API 에러 흉내).
 """
 
-from anthropic.types import Message, TextBlock, Usage as ApiUsage
+from anthropic.types import Message, TextBlock, ToolUseBlock, Usage as ApiUsage
 
 MODEL = "claude-haiku-5-5"
 
 
-def make_message(*blocks, input_tokens=10, output_tokens=5) -> Message:
+def make_message(*blocks, stop_reason="end_turn", input_tokens=10, output_tokens=5) -> Message:
     """API가 돌려줄 법한 Message 객체를 만든다."""
     return Message(
         id="msg_test",
@@ -18,7 +18,7 @@ def make_message(*blocks, input_tokens=10, output_tokens=5) -> Message:
         role="assistant",
         model=MODEL,
         content=list(blocks) or [TextBlock(type="text", text="안녕하세요")],
-        stop_reason="end_turn",
+        stop_reason=stop_reason,
         stop_sequence=None,
         usage=ApiUsage(input_tokens=input_tokens, output_tokens=output_tokens),
     )
@@ -76,3 +76,12 @@ class FakeMessages:
 class FakeClient:
     def __init__(self, *responses, chunks: list[str] | None = None):
         self.messages = FakeMessages(list(responses), chunks or [])
+
+
+def tool_use(id: str, name: str, **tool_input) -> ToolUseBlock:
+    """모델이 보내는 도구 요청 블록. 예: tool_use("toolu_1", "get_weather", city="서울")"""
+    return ToolUseBlock(type="tool_use", id=id, name=name, input=tool_input)
+
+
+def text(value: str) -> TextBlock:
+    return TextBlock(type="text", text=value)

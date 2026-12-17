@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import anthropic
-from anthropic.types import Message, MessageParam
+from anthropic.types import Message, MessageParam, ToolParam
 
 # 모델별 단가 (USD, 100만 토큰당): (입력, 출력)
 # 출처: Claude API 가격표. 모델을 바꾸면 공식 가격표에서 확인해서 추가한다.
@@ -99,10 +99,14 @@ class LLM:
             + self._usage.output_tokens * output_price
         ) / 1_000_000
 
-    def _request_kwargs(self, messages: list[MessageParam]) -> dict:
+    def _request_kwargs(
+        self,
+        messages: list[MessageParam],
+        tools: list[ToolParam] | None = None,
+    ) -> dict:
         """API 요청 인자를 만든다. send와 stream이 같이 쓴다.
 
-        system이 None이면 키 자체를 넣지 않는다.
+        system이 None이면 키 자체를 넣지 않는다. tools도 None이면 키를 넣지 않는다 (2단계).
         """
         kwargs: dict = {
             "model": self.model,
@@ -111,6 +115,8 @@ class LLM:
         }
         if self.system is not None:
             kwargs["system"] = self.system
+        if tools is not None:
+            kwargs["tools"] = tools
         return kwargs
 
     def _record_usage(self, response: Message) -> None:
@@ -118,14 +124,20 @@ class LLM:
         self._usage.input_tokens += response.usage.input_tokens
         self._usage.output_tokens += response.usage.output_tokens
 
-    def send(self, messages: list[MessageParam]) -> Message:
+    def send(
+        self,
+        messages: list[MessageParam],
+        tools: list[ToolParam] | None = None,
+    ) -> Message:
         """대화 기록 전체를 보내고 응답 하나를 받는다.
+
+        - `tools`를 주면 요청에 도구 목록을 함께 보낸다 (2단계, 에이전트 루프가 쓴다).
 
         - `messages`를 수정하지 않는다. assistant 턴을 기록에 붙이는 건 호출하는 쪽의 일이다.
         - 응답의 usage를 누적한다.
         - 받은 `Message`를 그대로 돌려준다.
         """
-        response = self.client.messages.create(**self._request_kwargs(messages))
+        response = self.client.messages.create(**self._request_kwargs(messages, tools))
         self._record_usage(response)
         return response
 
@@ -133,14 +145,15 @@ class LLM:
         self,
         messages: list[MessageParam],
         on_text: Callable[[str], None],
+        tools: list[ToolParam] | None = None,
     ) -> Message:
-        """`send`와 같지만 스트리밍으로 받는다.
+        """`send`와 같지만 스트리밍으로 받는다. `tools`도 send와 같다.
 
         - 텍스트 조각이 도착할 때마다 `on_text(조각)`을 부른다. (예: `on_text=lambda t: print(t, end="")`)
         - 스트림이 끝나면 완성된 `Message`를 돌려주고, 그 usage를 누적한다.
         - `send`와 마찬가지로 `messages`를 수정하지 않는다.
         """
-        with self.client.messages.stream(**self._request_kwargs(messages)) as stream:
+        with self.client.messages.stream(**self._request_kwargs(messages, tools)) as stream:
             for text in stream.text_stream:
                 on_text(text)
             response = stream.get_final_message()

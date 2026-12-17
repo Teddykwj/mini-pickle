@@ -142,3 +142,41 @@ def test_stream_does_not_modify_messages():
     llm.stream(messages, on_text=lambda t: None)
 
     assert messages == before
+
+
+# ---------- tools (2단계) ----------
+
+TOOLS = [
+    {
+        "name": "get_weather",
+        "description": "기온을 알려 준다.",
+        "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}},
+    }
+]
+
+
+def test_send_passes_tools():
+    client = FakeClient(make_message())
+    llm = LLM(model=MODEL, client=client)
+
+    llm.send([user("서울 날씨?")], tools=TOOLS)
+
+    assert client.messages.calls[0]["tools"] == TOOLS
+
+
+def test_send_without_tools_omits_tools_key():
+    client = FakeClient(make_message())
+    llm = LLM(model=MODEL, client=client)
+
+    llm.send([user("안녕")])
+
+    assert "tools" not in client.messages.calls[0]
+
+
+def test_stream_passes_tools():
+    client = FakeClient(make_message(), chunks=["a"])
+    llm = LLM(model=MODEL, client=client)
+
+    llm.stream([user("서울 날씨?")], on_text=lambda t: None, tools=TOOLS)
+
+    assert client.messages.calls[0]["tools"] == TOOLS
