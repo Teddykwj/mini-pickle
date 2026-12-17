@@ -120,18 +120,18 @@
 - 최대 반복 횟수(step budget), 무한 루프 방지
 
 **할 일**
-- [ ] 뼈대 의논: 도구를 어떻게 등록할지, 루프가 무엇을 돌려줄지(최종 답, 단계 기록) 함께 정한다
-- [ ] 🤖 뼈대 작성: 시그니처, docstring, `tests/test_loop.py`(가짜 LLM 응답으로 루프 순서 검증, API 호출 없음)
-- [ ] ✍️ 루프 구현
+- [x] 뼈대 의논: 도구를 어떻게 등록할지, 루프가 무엇을 돌려줄지(최종 답, 단계 기록) 함께 정한다
+- [x] 🤖 뼈대 작성: 시그니처, docstring, `tests/test_loop.py`(가짜 LLM 응답으로 루프 순서 검증, API 호출 없음)
+- [x] ✍️ 루프 구현
   ```
   while step < MAX_STEPS:
       응답 = LLM(대화기록, 도구목록)
       if 도구 호출 없음: 최종 답 반환
       각 tool_use 실행 → tool_result 모아서 대화기록에 추가
   ```
-- [ ] 매 반복마다 `[step 2] tool=calculator input={...} → result=...` 형태로 로그 출력
-- [ ] 연습용 가짜 도구 3개는 `tests/`에만 둔다: `get_weather(city)`, `calculator(expression)`, `save_memo(text)`
-- [ ] 실험 3개 → `learning-notes.md`에 결과 기록
+- [x] 매 반복마다 `[step 2] tool=calculator input={...} → result=...` 형태로 로그 출력
+- [x] 연습용 가짜 도구 3개는 `tests/`에만 둔다: `get_weather(city)`, `calculator(expression)`, `save_memo(text)`
+- [x] 실험 3개 → `learning-notes.md`에 결과 기록
   - 도구 description을 엉터리로 바꾸면?
   - 도구가 에러를 내면 LLM이 어떻게 회복하나?
   - 모호한 요청("메모 좀 해줘")을 주면?
