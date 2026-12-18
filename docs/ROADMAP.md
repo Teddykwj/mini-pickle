@@ -177,13 +177,13 @@ uv run playwright install chromium
 - 동기 API와 비동기 API (MCP 서버는 비동기를 쓴다)
 
 **할 일**
-- [ ] 뼈대 의논: 브라우저를 열고 닫는 수명 관리, 노출할 동작(이동, 스냅샷, 클릭, 입력), 동기/비동기 선택
-- [ ] 🤖 뼈대 작성: 시그니처, docstring, `tests/test_browser.py`(로컬 HTML 파일로 동작 확인)
-- [ ] ✍️ 몸통 작성
-- [ ] ✍️ `browser.py`만 써서 saucedemo.com 흐름을 사람이 짠 순서대로 실행 (공개 테스트 계정: `standard_user` / `secret_sauce`)
+- [x] 뼈대 의논: 브라우저를 열고 닫는 수명 관리, 노출할 동작(이동, 스냅샷, 클릭, 입력), 동기/비동기 선택
+- [x] 🤖 뼈대 작성: 시그니처, docstring, `tests/test_browser.py`(로컬 HTML 파일로 동작 확인)
+- [x] ✍️ 몸통 작성
+- [x] ✍️ `browser.py`만 써서 saucedemo.com 흐름을 사람이 짠 순서대로 실행 (공개 테스트 계정: `standard_user` / `secret_sauce`)
   - 로그인 → 가장 싼 상품 장바구니 담기 → 결제 정보 입력 → **Finish 직전에 멈춤**
-- [ ] `uv run playwright codegen https://www.saucedemo.com`으로 녹화해 보고 내 코드와 비교
-- [ ] 같은 페이지의 HTML 길이와 aria snapshot 길이 비교
+- [x] `uv run playwright codegen https://www.saucedemo.com`으로 녹화해 보고 내 코드와 비교
+- [x] 같은 페이지의 HTML 길이와 aria snapshot 길이 비교
 
 **완료 기준**
 - `uv run pytest tests/test_browser.py` 통과
