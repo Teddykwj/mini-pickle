@@ -15,7 +15,9 @@ import os
 import pytest
 
 from agent.v1.browser import Browser
-from agent.v1.run import login, make_toolbox
+from agent.v1.run import make_toolbox
+from agent.v1.sites import SAUCEDEMO as SITE
+from agent.v1.sites import login
 
 pytestmark = pytest.mark.e2e
 
@@ -90,8 +92,8 @@ def test_checkout_cheapest_item_until_finish(browser):
 
 def test_login_page_password_is_hidden_from_model(browser):
     """첫 주소는 로그인 상태여도 비밀번호가 적힌 로그인 화면을 보여 준다. 도구 결과에서는 가려져야 한다."""
-    login(browser)
-    toolbox = make_toolbox(browser)
+    login(browser, SITE)
+    toolbox = make_toolbox(browser, SITE)
     output = toolbox.execute("navigate", {"url": SAUCEDEMO})
     assert PASSWORD in browser.snapshot()  # 화면에는 정말로 적혀 있다
     assert PASSWORD not in output.content

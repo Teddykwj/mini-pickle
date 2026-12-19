@@ -4,8 +4,11 @@ import pytest
 
 from agent.v1.llm import LLM
 from agent.v1.loop import RunResult
-from agent.v1.run import ALLOWED_HOSTS, MAX_STEPS, PASSWORD, START_URL, format_summary, parse_args, run_task
+from agent.v1.run import MAX_STEPS, format_summary, parse_args, run_task
+from agent.v1.sites import SAUCEDEMO
 from tests.fakes import MODEL, FakeBrowser, FakeClient, make_message, text, tool_use
+
+START_URL, PASSWORD = SAUCEDEMO.login_url, SAUCEDEMO.password
 
 
 def make_llm(*responses) -> LLM:
@@ -53,7 +56,7 @@ def test_run_task_limits_site_and_steps():
     assert result.stop == "max_steps"
     assert all(step.is_error for step in result.steps)
     assert browser.calls == [("observe",)]  # 시작 화면만 읽고, 막힌 주소로는 가지 않는다
-    assert ALLOWED_HOSTS == ("www.saucedemo.com",)
+    assert SAUCEDEMO.allowed_hosts == ("www.saucedemo.com",)
 
 
 def test_first_message_has_task_and_current_screen():
