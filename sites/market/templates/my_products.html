@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}내 상품 - 피클마켓{% endblock %}
+{% block main %}
+<h1>내 상품</h1>
+<p><a href="/sell/new">새 상품 등록하기</a></p>
+{% if products %}
+<table>
+  <thead><tr><th>상품</th><th>가격</th><th>재고</th><th>상태</th></tr></thead>
+  <tbody>
+  {% for product in products %}
+  <tr><td><a href="/products/{{ product.id }}">{{ product.name }}</a></td><td>{{ product.price | won }}</td><td>{{ product.stock }}개</td><td>{{ "노출 제한" if product.restricted else "판매 중" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>등록한 상품이 없습니다.</p>{% endif %}
+{% endblock %}

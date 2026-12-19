@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}주문서 - 피클마켓{% endblock %}
+{% block main %}
+<h1>주문서</h1>
+<table>
+  <thead><tr><th>상품</th><th>가격</th><th>수량</th></tr></thead>
+  <tbody>
+  {% for item in items %}
+  <tr>
+    <td>{{ item.name }}</td>
+    <td>{{ item.price | won }}{% if item.price != item.price_when_added %} (담을 때 {{ item.price_when_added | won }}에서 변경됨){% endif %}</td>
+    <td>{{ item.quantity }}개</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p>결제 금액 <strong>{{ total | won }}</strong></p>
+<form class="stack" method="post" action="/checkout">
+  <label>받는 사람 <input name="recipient" required></label>
+  <label>주소 <input name="address" required></label>
+  <button>{{ total | won }} 결제하기</button>
+</form>
+<p>연습용 쇼핑몰입니다. 실제 돈은 나가지 않습니다.</p>
+{% endblock %}

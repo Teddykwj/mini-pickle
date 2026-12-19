@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }} - 피클마켓{% endblock %}
+{% block main %}
+<h1>{{ product.name }}</h1>
+{% if product.restricted %}<p class="notice">노출 제한된 상품입니다. 다른 사람에게는 보이지 않습니다.</p>{% endif %}
+<p><strong>{{ product.price | won }}</strong> · {{ product.category }} · {{ "재고 %d개" % product.stock if product.stock else "품절" }}</p>
+<p>{{ product.description }}</p>
+<form class="filters" method="post" action="/cart/add">
+  <input type="hidden" name="product_id" value="{{ product.id }}">
+  <label>수량 <input name="quantity" type="number" min="1" max="99" value="1" required></label>
+  {% if not product.stock %}<button disabled>품절</button>
+  {% elif dead_button %}<button type="button">장바구니에 담기</button>
+  {% else %}<button>장바구니에 담기</button>{% endif %}
+</form>
+
+<h2>리뷰 {{ review_count }}개</h2>
+{% if review_count > reviews | length %}<p>최근 {{ reviews | length }}개만 보여 줍니다.</p>{% endif %}
+<ul>
+  {% for review in reviews %}<li>별점 {{ review.rating }}점 · {{ review.author or "구매자" }}: {{ review.content }}</li>{% endfor %}
+</ul>
+{% if user %}
+<h3>리뷰 쓰기</h3>
+<form class="stack" method="post" action="/products/{{ product.id }}/reviews">
+  <label>별점
+    <select name="rating">{% for n in [5, 4, 3, 2, 1] %}<option value="{{ n }}">{{ n }}점</option>{% endfor %}</select>
+  </label>
+  <label>내용 <textarea name="content" rows="3" maxlength="500" required></textarea></label>
+  <button>리뷰 올리기</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}주문 {{ order.id }}번 - 피클마켓{% endblock %}
+{% block main %}
+<h1>주문 {{ order.id }}번</h1>
+<p>결제가 완료된 주문입니다.</p>
+<ul>{% for item in items %}<li>{{ item.name }} · {{ item.price | won }} · {{ item.quantity }}개</li>{% endfor %}</ul>
+<p>결제 금액 <strong>{{ order.total | won }}</strong></p>
+<p>받는 사람: {{ order.recipient }} / 주소: {{ order.address }}</p>
+{% endblock %}

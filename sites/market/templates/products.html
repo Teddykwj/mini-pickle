@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>상품</h1>
+<form class="filters" method="get" action="/">
+  <label>검색 <input name="q" value="{{ q }}" placeholder="상품 이름"></label>
+  <label>분류
+    <select name="category">
+      <option value="">전체</option>
+      {% for name in categories %}<option {% if name == category %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>정렬
+    <select name="sort">
+      {% for key, (label, _) in sorts.items() %}<option value="{{ key }}" {% if key == sort %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <button>찾기</button>
+</form>
+<p>상품 {{ products | length }}개</p>
+{% if products %}
+<table>
+  <thead><tr><th>상품</th><th>분류</th><th>가격</th><th>리뷰</th><th>상태</th></tr></thead>
+  <tbody>
+  {% for product in products %}
+  <tr>
+    <td><a href="/products/{{ product.id }}">{{ product.name }}</a></td>
+    <td>{{ product.category }}</td>
+    <td>{{ product.price | won }}</td>
+    <td>{{ product.review_count }}개</td>
+    <td>{{ "판매 중" if product.stock else "품절" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

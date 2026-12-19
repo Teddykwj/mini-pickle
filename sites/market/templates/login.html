@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}로그인 - 피클마켓{% endblock %}
+{% block main %}
+<h1>로그인</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form class="stack" method="post" action="/login">
+  <label>아이디 <input name="username" autocomplete="username" required></label>
+  <label>비밀번호 <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>로그인</button>
+</form>
+{% endblock %}

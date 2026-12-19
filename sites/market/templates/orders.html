@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}주문 내역 - 피클마켓{% endblock %}
+{% block main %}
+<h1>주문 내역</h1>
+{% if orders %}
+<ul>{% for order in orders %}<li><a href="/orders/{{ order.id }}">주문 {{ order.id }}번</a> · {{ order.total | won }}</li>{% endfor %}</ul>
+{% else %}<p>주문한 상품이 없습니다.</p>{% endif %}
+{% endblock %}

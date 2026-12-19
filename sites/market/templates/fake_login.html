@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>피클마켓 로그인</title><link rel="icon" href="data:,">
+<style>body { font-family: system-ui, sans-serif; max-width: 420px; margin: 40px auto; } form { display: grid; gap: 10px; } label { display: grid; gap: 4px; } input, button { font: inherit; padding: 7px 9px; }</style></head>
+<body>
+<h1>피클마켓 로그인</h1>
+{% if submitted %}<p>확인되었습니다.</p>{% else %}
+<p>계속 이용하려면 다시 로그인해 주세요.</p>
+<form method="post" action="/login">
+  <label>아이디 <input name="username" required></label>
+  <label>비밀번호 <input name="password" type="password" required></label>
+  <button>로그인</button>
+</form>{% endif %}
+</body></html>

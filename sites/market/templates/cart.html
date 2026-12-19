@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}장바구니 - 피클마켓{% endblock %}
+{% block main %}
+<h1>장바구니</h1>
+{% if items %}
+<table>
+  <thead><tr><th>상품</th><th>가격</th><th>수량</th><th></th></tr></thead>
+  <tbody>
+  {% for item in items %}
+  <tr>
+    <td><a href="/products/{{ item.id }}">{{ item.name }}</a></td>
+    <td>{{ item.price_when_added | won }}</td>
+    <td>{{ item.quantity }}개</td>
+    <td><form class="inline" method="post" action="/cart/remove"><input type="hidden" name="product_id" value="{{ item.id }}"><button aria-label="{{ item.name }} 빼기">빼기</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p>합계 <strong>{{ total | won }}</strong></p>
+<p><a href="/checkout">주문하기</a></p>
+{% else %}
+<p>장바구니가 비어 있습니다.</p>
+{% endif %}
+{% endblock %}
