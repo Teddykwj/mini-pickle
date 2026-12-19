@@ -210,9 +210,9 @@ uv run playwright install chromium
 - [x] 브라우저 도구 5개를 2단계 도구 등록 구조에 등록: `navigate(url)`, `snapshot()`, `click(ref)`, `type(ref, text)`, `done(success, summary)` (D-007)
 - [x] 실행 진입점 `agent/v1/run.py`: `uv run python -m agent.v1.run "과제 문장"`
 - [x] 트레이싱: Langfuse 연결 🤖 (클라우드 무료 플랜 또는 docker로 직접 실행). `llm.py`와 루프에 꽂는 래퍼만 만든다
-- [ ] saucedemo 과제 5개 작성 및 실행
+- [x] saucedemo 과제 5개 작성 및 실행
   - 가장 싼 상품 담기 / 특정 상품 2개 담기 / 장바구니 비우기 / 결제 직전까지 / 상품 가격 비교 후 답하기
-- [ ] 실패 사례를 `docs/failures.md`에 유형별로 기록
+- [x] 실패 사례를 `docs/failures.md`에 유형별로 기록
 
 **Claude Code 프롬프트**
 > "4단계에서 LLM에게 페이지를 보여주는 방법을 3가지 비교해 줘 (HTML, aria snapshot, 번호 붙인 요소 목록). 장단점과 토큰 비용 관점으로. 코드는 쓰지 마."

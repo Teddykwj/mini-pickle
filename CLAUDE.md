@@ -63,7 +63,7 @@ docs/           ROADMAP, learning-notes, decisions, failures, results, assets/(�
 - [x] 1 LLM 모듈 (Claude API 기초)
 - [x] 2 에이전트 루프 (Tool use)
 - [x] 3 브라우저 모듈 (Playwright 기초)
-- [ ] 4 v1 에이전트 조립 + 트레이싱
+- [x] 4 v1 에이전트 조립 + 트레이싱
 - [ ] 5 데모 사이트
 - [ ] 6 MCP 서버 + Agent SDK(v2)
 - [ ] 7 Guard
