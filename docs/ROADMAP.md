@@ -206,10 +206,10 @@ uv run playwright install chromium
 - 트레이싱: LLM 호출, 도구 호출, 토큰, 지연 시간을 트리 구조로 기록
 
 **할 일** (`agent/v1/`)
-- [ ] 관찰 설계: `browser.py`의 스냅샷에 `[1]`, `[2]` 번호를 붙이고, 번호로 요소를 찾는 기능 추가
-- [ ] 브라우저 도구 5개를 2단계 도구 등록 구조에 등록: `navigate(url)`, `snapshot()`, `click(ref)`, `type(ref, text)`, `done(summary)`
-- [ ] 실행 진입점 `agent/v1/run.py`: `uv run python -m agent.v1.run "과제 문장"`
-- [ ] 트레이싱: Langfuse 연결 🤖 (클라우드 무료 플랜 또는 docker로 직접 실행). `llm.py`와 루프에 꽂는 래퍼만 만든다
+- [x] 관찰 설계: `browser.py`의 스냅샷에 `[1]`, `[2]` 번호를 붙이고, 번호로 요소를 찾는 기능 추가
+- [x] 브라우저 도구 5개를 2단계 도구 등록 구조에 등록: `navigate(url)`, `snapshot()`, `click(ref)`, `type(ref, text)`, `done(success, summary)` (D-007)
+- [x] 실행 진입점 `agent/v1/run.py`: `uv run python -m agent.v1.run "과제 문장"`
+- [x] 트레이싱: Langfuse 연결 🤖 (클라우드 무료 플랜 또는 docker로 직접 실행). `llm.py`와 루프에 꽂는 래퍼만 만든다
 - [ ] saucedemo 과제 5개 작성 및 실행
   - 가장 싼 상품 담기 / 특정 상품 2개 담기 / 장바구니 비우기 / 결제 직전까지 / 상품 가격 비교 후 답하기
 - [ ] 실패 사례를 `docs/failures.md`에 유형별로 기록

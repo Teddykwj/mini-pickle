@@ -38,7 +38,7 @@
 
 ## 폴더 구조
 ```
-agent/v1/       직접 구현한 에이전트 (✍️): llm.py(1단계), loop.py·tools.py(2단계), browser.py(3단계), run.py(4단계)
+agent/v1/       직접 구현한 에이전트 (✍️): llm.py(1단계), loop.py·tools.py(2단계), browser.py(3단계), browser_tools.py·run.py·tracing.py(🤖)(4단계)
 agent/v2/       Agent SDK 기반 에이전트 (✍️)
 agent/guard/    권한 정책 (✍️)
 agent/vault/    자격증명 금고 (✍️)
