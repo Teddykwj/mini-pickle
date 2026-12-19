@@ -29,10 +29,8 @@ from langfuse.span_filter import is_langfuse_span
 
 from agent.v1.llm import LLM
 from agent.v1.loop import RunResult
+from agent.v1.redact import mask_secrets
 from agent.v1.tools import Toolbox, ToolOutput
-
-MASK = "[가림]"
-
 
 class Tracer:
     """LLM과 Toolbox를 감싸는 트레이서. client가 None이면 감싸지 않고 그대로 돌려준다."""
@@ -168,20 +166,6 @@ def make_client(secrets: Collection[str] = (), **options: Any) -> Langfuse:
         should_export_span=is_langfuse_span,
         **options,
     )
-
-
-def mask_secrets(data: Any, secrets: Collection[str]) -> Any:
-    """data 안의 모든 문자열에서 secrets를 `[가림]`으로 바꾼 새 값을 돌려준다 (dict와 list 안쪽까지)."""
-    if isinstance(data, str):
-        for secret in secrets:
-            if secret:
-                data = data.replace(secret, MASK)
-        return data
-    if isinstance(data, dict):
-        return {mask_secrets(k, secrets): mask_secrets(v, secrets) for k, v in data.items()}
-    if isinstance(data, (list, tuple)):
-        return [mask_secrets(item, secrets) for item in data]
-    return data
 
 
 def _plain(value: Any) -> Any:

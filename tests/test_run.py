@@ -40,7 +40,7 @@ def test_run_task_connects_llm_tools_and_browser():
 
     assert result.stop == "done"
     assert result.report == {"success": True, "summary": "담았어요"}
-    assert browser.calls == [("click_ref", "e5"), ("observe",)]
+    assert browser.calls == [("observe",), ("click_ref", "e5"), ("observe",)]  # 맨 앞은 시작 화면
     assert len(logs) == 3  # 단계 2개 + [final]
     first_call = llm.client.messages.calls[0]
     assert [t["name"] for t in first_call["tools"]] == ["navigate", "snapshot", "click", "type", "done"]
@@ -52,15 +52,33 @@ def test_run_task_limits_site_and_steps():
     result = run_task(make_llm(blocked, blocked), browser, "과제", max_steps=2, log=lambda line: None)
     assert result.stop == "max_steps"
     assert all(step.is_error for step in result.steps)
-    assert browser.calls == []
+    assert browser.calls == [("observe",)]  # 시작 화면만 읽고, 막힌 주소로는 가지 않는다
     assert ALLOWED_HOSTS == ("www.saucedemo.com",)
 
 
-def test_password_never_reaches_model():
-    """run_task가 모델에게 보내는 것 어디에도 비밀번호가 없다."""
+def test_first_message_has_task_and_current_screen():
+    """모델이 지금 어느 화면인지 알고 시작한다. 몰라서 첫 주소로 이동했다가 포기한 적이 있다."""
+    browser = FakeBrowser(url=START_URL)
     llm = make_llm(make_message(text("끝")))
-    run_task(llm, FakeBrowser(url=START_URL), "과제", log=lambda line: None)
+    run_task(llm, browser, "담아 줘", log=lambda line: None)
+    first = llm.client.messages.calls[0]["messages"][0]["content"]
+    assert first.startswith("담아 줘")
+    assert f"<screen>\n{browser.screen}\n</screen>" in first
+
+
+def test_password_shown_on_page_never_reaches_model():
+    """saucedemo는 로그인 화면에 비밀번호를 적어 둔다. 5/39회에서 실제로 모델에게 전달됐다."""
+    browser = FakeBrowser(url=START_URL)
+    browser.screen = f"URL: {START_URL}/\n\n- text: {PASSWORD}"
+    llm = make_llm(
+        make_message(tool_use("toolu_1", "navigate", url=START_URL), stop_reason="tool_use"),
+        make_message(text("끝")),
+    )
+    logs: list[str] = []
+    result = run_task(llm, browser, "과제", log=logs.append)
+    assert "[가림]" in repr(llm.client.messages.calls)  # 화면이 정말로 전달됐는지
     assert PASSWORD not in repr(llm.client.messages.calls)
+    assert PASSWORD not in repr(result) + repr(logs)
 
 
 @pytest.mark.parametrize(

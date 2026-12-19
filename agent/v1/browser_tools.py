@@ -93,8 +93,8 @@ def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool
         ),
         Tool(
             "snapshot",
-            "지금 화면을 다시 읽는다. 과제를 시작할 때나, 번호가 맞지 않는다는 에러가 났을 때 쓴다. "
-            "navigate, click, type은 새 화면을 이미 돌려주므로 그 뒤에 또 부를 필요가 없다.",
+            "지금 화면을 다시 읽는다. 번호가 맞지 않는다는 에러가 났을 때 쓴다. "
+            "시작 화면은 과제와 함께 주어지고 navigate, click, type은 새 화면을 돌려주므로, 그 뒤에 또 부를 필요가 없다.",
             _schema(),
             screen,
         ),

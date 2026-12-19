@@ -8,8 +8,9 @@ from opentelemetry import trace as otel
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from agent.v1.llm import LLM
+from agent.v1.redact import MASK, mask_secrets
 from agent.v1.run import run_task
-from agent.v1.tracing import MASK, Tracer, make_client, mask_secrets
+from agent.v1.tracing import Tracer, make_client
 from tests.fakes import MODEL, FakeBrowser, FakeClient, make_message, tool_use
 
 SECRET = "super-secret-1"

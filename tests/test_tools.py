@@ -85,3 +85,21 @@ def test_ends_run_only_for_marked_tools():
     assert toolbox.ends_run("plain") is False
     assert toolbox.ends_run("없는_도구") is False
     assert "ends_run" not in done.to_param()  # API가 모르는 키라서 보내면 안 된다
+
+
+def test_secrets_are_masked_in_every_output():
+    """성공한 결과, 에러 메시지, 없는 도구 이름까지 모델에게 가는 글은 모두 가린다."""
+
+    def echo(text):
+        return f"화면: {text}"
+
+    def broken(text):
+        raise ValueError(f"실패: {text}")
+
+    schema = {"type": "object", "properties": {"text": {"type": "string"}}}
+    tools = [Tool("echo", "그대로 돌려준다", schema, echo), Tool("broken", "실패한다", schema, broken)]
+    toolbox = Toolbox(tools, secrets=["hunter2"])
+    for name in ("echo", "broken", "hunter2"):
+        output = toolbox.execute(name, {"text": "hunter2"})
+        assert "hunter2" not in output.content
+        assert "[가림]" in output.content
