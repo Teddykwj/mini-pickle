@@ -40,7 +40,7 @@ DIAGNOSE_TIMEOUT_MS = 500  # 시간 초과 뒤 원인을 확인할 때 기다리
 SETTLE_QUIET_MS = 300  # 스냅샷이 이만큼 안 변하면 화면이 안정됐다고 본다
 SETTLE_POLL_MS = 50  # 스냅샷을 다시 찍는 간격
 SETTLE_LIMIT_MS = 3_000  # 계속 변하는 화면(시계, 광고)이라도 이만큼만 기다린다
-REF_PATTERN = re.compile(r"(f\d+)?e\d+")  # e95, iframe 안이면 f1e2
+REF_PATTERN = re.compile(r"(f\d+)?e\d+")  # e95. 페이지를 옮겨 다니거나 iframe 안이면 f1e2처럼 앞이 붙는다
 GOTO_ATTEMPTS = 3  # 이동이 앞선 이동에 끊겼을 때 다시 시도하는 최대 횟수
 
 
@@ -254,15 +254,22 @@ class Browser:
         """번호를 선택자로 바꾼다. 모양이 틀리거나 지금 화면에 없으면 기다리지 않고 BrowserError."""
         if not REF_PATTERN.fullmatch(ref):
             raise BrowserError(
-                f"번호 모양이 아니에요: {ref!r}. snapshot에 나온 [ref=e12]의 e12처럼 번호만 쓰세요."
+                f"번호 모양이 아니에요: {ref!r}. snapshot에 나온 [ref=f1e12]의 f1e12처럼 번호만 쓰세요."
             )
         selector = f"aria-ref={ref}"
         if self.page.locator(selector).count() == 0:
-            raise BrowserError(
-                f"번호 {ref}인 요소가 지금 화면에 없어요. 화면이 바뀌었을 수 있으니 "
-                "snapshot으로 최신 번호를 확인하세요."
-            )
+            raise BrowserError(f"번호 {ref}인 요소가 지금 화면에 없어요. {self._ref_hint(ref)}")
         return selector
+
+    def _ref_hint(self, ref: str) -> str:
+        """없는 번호를 썼을 때의 안내. 앞부분(f1)만 빠뜨린 것 같으면 그 요소를 보여 준다.
+
+        대신 눌러 주지는 않는다. 이전 화면의 번호일 수도 있어서, 맞는지는 모델이 이름을 보고 정한다.
+        """
+        similar = re.search(rf"^\s*- (.*\[ref=f\d+{ref}\])", self._ref_snapshot(), re.MULTILINE)
+        if similar:
+            return f"번호는 앞의 f까지 통째로 써야 해요. 혹시 이 요소인가요? {similar[1]}"
+        return "화면이 바뀌었을 수 있으니 snapshot으로 최신 번호를 확인하세요."
 
     def _goto_settled(self, url: str) -> None:
         """page.goto와 같지만, 앞선 이동이 늦게 끼어들어 끊긴 경우를 견딘다.

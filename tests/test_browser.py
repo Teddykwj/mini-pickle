@@ -246,7 +246,26 @@ def test_unknown_ref_fails_fast_with_help(shop):
         shop.click_ref("e9999")
     assert time.monotonic() - start < 0.5  # timeout(1초)을 다 기다리지 않는다
     assert "e9999" in str(error.value)
+    assert "혹시" not in str(error.value)  # 비슷한 번호가 없으면 추측하지 않는다
     assert "snapshot" in str(error.value)
+
+
+def test_ref_without_prefix_gets_suggestion(shop, shop_url):
+    """페이지를 옮겨 다니면 번호가 f1e5처럼 된다. 앞을 빼고 e5라고 쓰면 맞는 번호를 알려 주되, 대신 누르지는 않는다."""
+    ref = ""
+    for _ in range(3):
+        ref = ref_of(shop.observe(), 'button "담기"')
+        if ref.startswith("f"):
+            break
+        shop.goto(shop_url)
+    assert ref.startswith("f"), "앞부분이 붙은 번호가 나오지 않았어요"
+    with pytest.raises(BrowserError) as error:
+        shop.click_ref(ref[ref.index("e") :])
+    assert f'button "담기" [ref={ref}]' in str(error.value)
+    # snapshot()은 Playwright의 번호를 초기화하므로 여기서는 글자만 읽는다
+    assert shop.read_all("#status") == ["장바구니: 0개"]
+    shop.click_ref(ref)  # 알려 준 번호는 바로 쓸 수 있다
+    assert shop.read_all("#status") == ["장바구니: 1개"]
 
 
 @pytest.mark.parametrize("ref", ["#add", "", "e1 >> button", "text=담기", "e1\n"])

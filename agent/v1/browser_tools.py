@@ -83,7 +83,7 @@ def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool
     def done(success: bool, summary: str) -> str:
         return "보고를 받았어요."
 
-    ref_field = {"type": "string", "description": "가장 최근 화면에 나온 요소 번호. [ref=e12]이면 e12"}
+    ref_field = {"type": "string", "description": "가장 최근 화면에 나온 요소 번호를 통째로. [ref=e12]이면 e12, [ref=f1e12]이면 f1e12"}
     return [
         Tool(
             "navigate",
