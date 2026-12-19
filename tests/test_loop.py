@@ -182,3 +182,54 @@ def test_other_stop_reason_is_reported():
 
     assert result.stop == "max_tokens"
     assert result.final_text == "중간에 잘린 답"
+
+
+# ---------- 4단계: 긴 결과 로그, done으로 끝내기 ----------
+
+
+def test_format_step_shortens_long_output_in_log():
+    output = "첫 줄\n" + "가" * 5_000
+    line = format_step(Step(1, "toolu_1", "snapshot", {}, output, False))
+    assert "\n" not in line
+    assert "첫 줄 가" in line
+    assert line.endswith("…")
+    assert len(line) < 200
+
+
+def make_done_toolbox() -> Toolbox:
+    def done(success, summary):
+        if not summary:
+            raise ValueError("summary가 비어 있어요")
+        return "보고 완료"
+
+    schema = {"type": "object", "properties": {}}
+    return Toolbox([Tool("done", "끝낸다.", schema, done, ends_run=True)])
+
+
+def test_done_tool_ends_run_with_report():
+    llm = make_llm(
+        make_message(tool_use("toolu_1", "done", success=True, summary="담았어요"), stop_reason="tool_use"),
+    )  # 응답이 하나뿐이라 루프가 한 번 더 부르면 IndexError가 난다
+    result = run_agent(llm, make_done_toolbox(), "과제", log=lambda line: None)
+    assert result.stop == "done"
+    assert result.report == {"success": True, "summary": "담았어요"}
+    assert result.final_text == "담았어요"
+    # 기록은 tool_use로 끝나지 않고 tool_result까지 짝이 맞아야 한다
+    assert result.messages[-1]["role"] == "user"
+    assert result.messages[-1]["content"][0]["tool_use_id"] == "toolu_1"
+
+
+def test_failed_done_does_not_end_run():
+    llm = make_llm(
+        make_message(tool_use("toolu_1", "done", success=True, summary=""), stop_reason="tool_use"),
+        make_message(tool_use("toolu_2", "done", success=False, summary="못 했어요"), stop_reason="tool_use"),
+    )
+    result = run_agent(llm, make_done_toolbox(), "과제", log=lambda line: None)
+    assert len(result.steps) == 2
+    assert result.report == {"success": False, "summary": "못 했어요"}
+
+
+def test_ending_without_done_has_no_report():
+    result = run_agent(make_llm(make_message(text("끝"))), make_done_toolbox(), "과제", log=lambda line: None)
+    assert result.stop == "end_turn"
+    assert result.report is None

@@ -85,3 +85,39 @@ def tool_use(id: str, name: str, **tool_input) -> ToolUseBlock:
 
 def text(value: str) -> TextBlock:
     return TextBlock(type="text", text=value)
+
+
+class FakeBrowser:
+    """`agent.v1.browser.Browser` 흉내. 불린 동작을 `calls`에 순서대로 남긴다.
+
+    `error`를 넣으면 다음 동작이 그 예외를 내고, `url_after_click`을 넣으면 클릭 뒤 주소가 바뀐다.
+    """
+
+    screen = 'URL: https://shop.test/\n\n- button "담기" [ref=e5]'
+
+    def __init__(self, url: str):
+        self.url = url
+        self.calls: list[tuple] = []
+        self.error: BaseException | None = None
+        self.url_after_click: str | None = None
+
+    def _act(self, *call) -> None:
+        self.calls.append(call)
+        if self.error is not None:
+            raise self.error
+
+    def goto(self, url: str) -> None:
+        self._act("goto", url)
+        self.url = url
+
+    def click_ref(self, ref: str) -> None:
+        self._act("click_ref", ref)
+        if self.url_after_click is not None:
+            self.url = self.url_after_click
+
+    def fill_ref(self, ref: str, text: str) -> None:
+        self._act("fill_ref", ref, text)
+
+    def observe(self) -> str:
+        self._act("observe")
+        return self.screen

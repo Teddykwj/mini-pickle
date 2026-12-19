@@ -75,3 +75,13 @@ def test_execute_wrong_input_is_error_not_exception():
     """모델이 스키마와 다른 입력을 보내도(인자 이름 틀림) 루프가 죽으면 안 된다."""
     output = Toolbox([make_tool()]).execute("get_weather", {"town": "서울"})
     assert output.is_error is True
+
+
+def test_ends_run_only_for_marked_tools():
+    plain = Tool("plain", "보통 도구", {"type": "object", "properties": {}}, lambda: "ok")
+    done = Tool("done", "끝내는 도구", {"type": "object", "properties": {}}, lambda: "ok", ends_run=True)
+    toolbox = Toolbox([plain, done])
+    assert toolbox.ends_run("done") is True
+    assert toolbox.ends_run("plain") is False
+    assert toolbox.ends_run("없는_도구") is False
+    assert "ends_run" not in done.to_param()  # API가 모르는 키라서 보내면 안 된다

@@ -24,6 +24,8 @@
 
 from __future__ import annotations
 
+import re
+import time
 from collections.abc import Callable
 from types import TracebackType
 
@@ -35,6 +37,10 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 DEFAULT_TIMEOUT_MS = 5_000
 ERROR_PAGE_WAIT_MS = 2_000  # 실패한 이동 뒤 오류 페이지를 기다리는 최대 시간
 DIAGNOSE_TIMEOUT_MS = 500  # 시간 초과 뒤 원인을 확인할 때 기다리는 최대 시간
+SETTLE_QUIET_MS = 300  # 스냅샷이 이만큼 안 변하면 화면이 안정됐다고 본다
+SETTLE_POLL_MS = 50  # 스냅샷을 다시 찍는 간격
+SETTLE_LIMIT_MS = 3_000  # 계속 변하는 화면(시계, 광고)이라도 이만큼만 기다린다
+REF_PATTERN = re.compile(r"(f\d+)?e\d+")  # e95, iframe 안이면 f1e2
 GOTO_ATTEMPTS = 3  # 이동이 앞선 이동에 끊겼을 때 다시 시도하는 최대 횟수
 
 
@@ -187,7 +193,76 @@ class Browser:
         """페이지 전체 HTML. 스냅샷과 길이를 비교하는 실험용."""
         return self.page.content()
 
+    # ---------- 번호(ref)로 다루기: 4단계, 모델용 (D-007) ----------
+
+    def observe(self) -> str:
+        """모델에게 보여 줄 화면. 안정될 때까지 기다린 뒤, 요소마다 번호가 붙은 스냅샷을 돌려준다.
+
+        예:
+            URL: https://www.saucedemo.com/inventory.html
+
+            - generic [ref=e94]: $7.99
+            - button "Add to cart" [ref=e95] [cursor=pointer]
+
+        - 번호 붙은 스냅샷: `page.locator("body").aria_snapshot(mode="ai")`
+        - 기다리기: 스냅샷을 짧은 간격으로 다시 찍어서 `SETTLE_QUIET_MS` 동안 같으면 끝낸다.
+          계속 변해도 `SETTLE_LIMIT_MS`가 지나면 마지막 것을 돌려준다 (에러 아님).
+          saucedemo에서 클릭 직후 바로 읽으면 새 화면이 0/10, 이렇게 기다리면 10/10이었다.
+        """
+        started = unchanged_since = time.monotonic()
+        screen = self._ref_snapshot()
+        while True:
+            now = time.monotonic()
+            if (now - unchanged_since) * 1000 >= SETTLE_QUIET_MS:
+                break
+            if (now - started) * 1000 >= SETTLE_LIMIT_MS:
+                break
+            time.sleep(SETTLE_POLL_MS / 1000)
+            latest = self._ref_snapshot()
+            if latest != screen:
+                screen = latest
+                unchanged_since = time.monotonic()
+        return f"URL: {self.url}\n\n{screen}"
+
+    def click_ref(self, ref: str) -> None:
+        """`observe()`에 나온 번호의 요소를 클릭한다. 번호는 선택자 `aria-ref=e95`로 찾는다.
+
+        - 번호 모양(`e95`, iframe 안이면 `f1e2`)이 아니면 BrowserError. 모델이 보낸 글자가 그대로
+          선택자로 쓰이지 않게 막는다.
+        - 지금 화면에 없는 번호면 기다리지 않고 바로 BrowserError. 번호와 함께 "snapshot으로 최신 번호를
+          확인하라"고 안내한다.
+        - 그 밖의 실패(가려짐, 비활성화 등)는 `click`과 같다.
+        """
+        self._act(self._ref_selector(ref), lambda locator: locator.click())
+
+    def fill_ref(self, ref: str, text: str) -> None:
+        """번호의 입력칸을 비우고 text를 넣는다. 에러 처리는 `click_ref`와 같다."""
+        self._act(self._ref_selector(ref), lambda locator: locator.fill(text))
+
     # ---------- 내부 ----------
+
+    def _ref_snapshot(self) -> str:
+        """요소마다 `[ref=e95]` 번호가 붙은 스냅샷. 찍는 순간 화면이 이동하면 BrowserError."""
+        try:
+            return self.page.locator("body").aria_snapshot(mode="ai")
+        except PlaywrightError as error:
+            raise BrowserError(
+                f"화면을 읽지 못했어요 ({_first_line(error)}). snapshot()을 다시 시도하세요."
+            ) from error
+
+    def _ref_selector(self, ref: str) -> str:
+        """번호를 선택자로 바꾼다. 모양이 틀리거나 지금 화면에 없으면 기다리지 않고 BrowserError."""
+        if not REF_PATTERN.fullmatch(ref):
+            raise BrowserError(
+                f"번호 모양이 아니에요: {ref!r}. snapshot에 나온 [ref=e12]의 e12처럼 번호만 쓰세요."
+            )
+        selector = f"aria-ref={ref}"
+        if self.page.locator(selector).count() == 0:
+            raise BrowserError(
+                f"번호 {ref}인 요소가 지금 화면에 없어요. 화면이 바뀌었을 수 있으니 "
+                "snapshot으로 최신 번호를 확인하세요."
+            )
+        return selector
 
     def _goto_settled(self, url: str) -> None:
         """page.goto와 같지만, 앞선 이동이 늦게 끼어들어 끊긴 경우를 견딘다.

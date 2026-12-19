@@ -45,12 +45,14 @@ class Tool:
         description: 언제, 무엇에 쓰는 도구인지. 모델은 이것만 보고 도구를 고른다.
         input_schema: 입력 모양을 적은 JSON Schema (`{"type": "object", "properties": ..., "required": ...}`).
         func: 실제로 실행할 함수. 모델이 보낸 input을 키워드 인자로 받고, 결과를 문자열로 돌려준다.
+        ends_run: True면 이 도구가 성공했을 때 루프가 끝난다 (4단계 `done`). API에는 보내지 않는다.
     """
 
     name: str
     description: str
     input_schema: dict[str, Any]
     func: Callable[..., Any]
+    ends_run: bool = False
 
     def to_param(self) -> ToolParam:
         """API의 `tools=[...]`에 넣을 dict를 만든다. `name`, `description`, `input_schema`만 담는다 (func는 빼고)."""
@@ -86,6 +88,11 @@ class Toolbox:
     def params(self) -> list[ToolParam]:
         """API에 넘길 도구 목록. 받은 순서대로 각 도구의 `to_param()`을 담는다."""
         return [tool.to_param() for tool in self._tools.values()]
+
+    def ends_run(self, name: str) -> bool:
+        """이 이름의 도구가 루프를 끝내는 도구인지. 없는 도구면 False."""
+        tool = self._tools.get(name)
+        return tool is not None and tool.ends_run
 
     def execute(self, name: str, tool_input: dict[str, Any]) -> ToolOutput:
         """이름에 맞는 도구를 찾아 `func(**tool_input)`으로 실행한다. 절대 예외를 밖으로 내지 않는다.

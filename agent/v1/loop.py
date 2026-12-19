@@ -37,6 +37,7 @@ from agent.v1.llm import LLM, text_of
 from agent.v1.tools import Toolbox
 
 MAX_STEPS = 10
+MAX_LOG_OUTPUT = 120  # 로그 한 줄에 보여 줄 도구 결과의 최대 글자 수
 
 
 @dataclass
@@ -58,17 +59,21 @@ class RunResult:
     Attributes:
         final_text: 마지막 응답의 텍스트 (`text_of`). 도중에 멈췄으면 그때까지의 마지막 텍스트.
         stop: 종료 이유.
+            - "done": 모델이 끝내는 도구(`Tool.ends_run`)를 성공적으로 불렀다 (4단계, D-007).
             - "end_turn": 모델이 도구 요청 없이 답을 마쳤다 (정상 종료). "stop_sequence"도 정상 종료로 본다.
             - "max_steps": 최대 턴까지 도구 요청이 계속됐다.
             - 그 밖: 마지막 응답의 stop_reason 그대로 ("max_tokens", "refusal" 등).
         steps: 실행한 도구 기록, 실행 순서대로.
         messages: 과제 문장부터 마지막 메시지까지의 전체 기록.
+        report: stop이 "done"일 때 모델이 끝내는 도구에 넣은 입력 (예: {"success": True, "summary": "…"}).
+            모델의 **주장**이지 사실이 아니다. 9단계 검증기가 실제 상태와 비교한다. 그 밖에는 None.
     """
 
     final_text: str
     stop: str
     steps: list[Step] = field(default_factory=list)
     messages: list[MessageParam] = field(default_factory=list)
+    report: dict[str, Any] | None = None
 
 
 def execute_tool_uses(
@@ -123,9 +128,14 @@ def format_step(step: Step) -> str:
     형식: `[step 1] get_weather {"city": "서울"} → 3°C`
     - input은 `json.dumps(..., ensure_ascii=False)`로 (한글이 깨지지 않게)
     - 실패한 단계는 끝에 ` (에러)`를 붙인다
+    - 4단계: 결과가 여러 줄이거나 `MAX_LOG_OUTPUT`자보다 길면, 줄바꿈을 공백으로 바꾸고
+      앞 `MAX_LOG_OUTPUT`자 + `…`만 보여 준다 (스냅샷이 수천 자라서). `Step.output`에는 전체가 남는다.
     """
     tool_input = json.dumps(step.tool_input, ensure_ascii=False)
-    line = f"[step {step.turn}] {step.tool_name} {tool_input} → {step.output}"
+    output = " ".join(step.output.splitlines())
+    if len(output) > MAX_LOG_OUTPUT:
+        output = output[:MAX_LOG_OUTPUT] + "…"
+    line = f"[step {step.turn}] {step.tool_name} {tool_input} → {output}"
     if step.is_error:
         line += " (에러)"
     return line
@@ -145,6 +155,8 @@ def run_agent(
     3. stop_reason이 "tool_use"가 아니면 종료한다 (종료 이유는 `RunResult.stop` 설명대로).
     4. "tool_use"면 `execute_tool_uses`로 실행하고, tool_result들을 **user 메시지 하나**로 붙인다.
        단계마다 `log(format_step(단계))`를 부른다.
+       - 4단계: 끝내는 도구(`toolbox.ends_run`)가 에러 없이 실행됐으면 tool_result까지 붙이고 종료한다.
+         stop="done", report=그 도구의 입력, 최종 답=report의 "summary" (없으면 응답 텍스트).
     5. `max_steps`번 호출해도 끝나지 않으면 `stop="max_steps"`로 종료한다.
     6. 끝나면 `log(f"[final] {최종 답}")`을 부르고 RunResult를 돌려준다.
     """
@@ -152,6 +164,7 @@ def run_agent(
     steps: list[Step] = []
     tool_params = toolbox.params()
     final_text = ""
+    report: dict[str, Any] | None = None
     stop = "max_steps"  # 아래 for 문이 break 없이 끝나면 이 값이 남는다
 
     for turn in range(1, max_steps + 1):
@@ -171,8 +184,18 @@ def run_agent(
         # 이번 턴의 결과는 전부 user 메시지 하나에 담는다
         messages.append({"role": "user", "content": results})
 
+        # 결과까지 붙인 뒤에 끝낸다. 짝 없는 tool_use가 남으면 이 기록으로 대화를 이어 갈 수 없다
+        ending = next((s for s in new_steps if not s.is_error and toolbox.ends_run(s.tool_name)), None)
+        if ending is not None:
+            stop = "done"
+            report = ending.tool_input
+            final_text = report.get("summary") or final_text
+            break
+
     log(f"[final] {final_text}")
-    return RunResult(final_text=final_text, stop=stop, steps=steps, messages=messages)
+    return RunResult(
+        final_text=final_text, stop=stop, steps=steps, messages=messages, report=report
+    )
 
 
 def _normalize_stop(stop_reason: str | None) -> str:

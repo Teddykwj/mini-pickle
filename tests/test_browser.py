@@ -4,11 +4,13 @@
 대부분의 테스트는 브라우저 하나를 같이 쓴다 (`browser` fixture, 모듈 단위).
 """
 
+import re
+import time
 from pathlib import Path
 
 import pytest
 
-from agent.v1.browser import Browser, BrowserError
+from agent.v1.browser import SETTLE_LIMIT_MS, Browser, BrowserError
 
 SHOP_HTML = """<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>피클마켓</title>
@@ -185,3 +187,74 @@ def test_click_hidden_element_says_not_visible(shop):
 def test_click_disabled_element_says_disabled(shop):
     message = _click_error(shop, '() => { document.getElementById("add").disabled = true; }')
     assert "비활성화" in message
+
+
+# ---------- 번호(ref)로 다루기 ----------
+
+
+def ref_of(screen: str, line_part: str, nth: int = 0) -> str:
+    """화면에서 line_part가 들어간 줄의 번호를 꺼낸다."""
+    lines = [line for line in screen.splitlines() if line_part in line]
+    return re.search(r"\[ref=(\w+)\]", lines[nth]).group(1)
+
+
+def test_observe_shows_url_and_refs(shop, shop_url):
+    screen = shop.observe()
+    assert screen.startswith(f"URL: {shop_url}")
+    assert ref_of(screen, 'button "담기"')
+
+
+def test_click_ref_distinguishes_same_named_buttons(shop):
+    """이름이 같은 버튼도 번호로는 구분된다 (saucedemo의 "Add to cart" 6개)."""
+    shop.page.evaluate(
+        """() => document.querySelectorAll(".dup").forEach((b, i) => {
+            b.onclick = () => { document.getElementById("status").textContent = "눌림: " + i; }; })"""
+    )
+    shop.click_ref(ref_of(shop.observe(), 'button "같은 버튼"', nth=1))
+    assert "눌림: 1" in shop.snapshot()
+
+
+def test_fill_ref_sets_input_value(shop):
+    shop.fill_ref(ref_of(shop.observe(), 'textbox "검색어"'), "머그컵")
+    assert shop.page.input_value("#q") == "머그컵"
+
+
+def test_observe_waits_for_delayed_change(shop):
+    """SPA처럼 클릭하고 조금 뒤에 화면이 바뀌어도 새 화면을 돌려준다."""
+    shop.page.evaluate(
+        """() => { document.getElementById("add").onclick = () =>
+            setTimeout(() => { document.getElementById("status").textContent = "새 화면"; }, 150); }"""
+    )
+    shop.click("#add")
+    assert "새 화면" in shop.observe()
+
+
+def test_observe_does_not_wait_forever(shop):
+    shop.page.evaluate(
+        """() => { let n = 0; setInterval(() => {
+            document.getElementById("status").textContent = "시계 " + n++; }, 50); }"""
+    )
+    start = time.monotonic()
+    assert "시계" in shop.observe()
+    assert time.monotonic() - start < SETTLE_LIMIT_MS / 1000 + 1.5
+
+
+def test_unknown_ref_fails_fast_with_help(shop):
+    shop.observe()
+    start = time.monotonic()
+    with pytest.raises(BrowserError) as error:
+        shop.click_ref("e9999")
+    assert time.monotonic() - start < 0.5  # timeout(1초)을 다 기다리지 않는다
+    assert "e9999" in str(error.value)
+    assert "snapshot" in str(error.value)
+
+
+@pytest.mark.parametrize("ref", ["#add", "", "e1 >> button", "text=담기", "e1\n"])
+def test_ref_must_look_like_a_ref(shop, ref):
+    """모델이 보낸 글자가 선택자로 쓰이면 안 된다."""
+    shop.observe()
+    with pytest.raises(BrowserError):
+        shop.click_ref(ref)
+    with pytest.raises(BrowserError):
+        shop.fill_ref(ref, "x")
+    assert "장바구니: 0개" in shop.snapshot()
