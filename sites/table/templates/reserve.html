@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}예약 확인 - 피클테이블{% endblock %}
+{% block main %}
+<h1>예약 확인</h1>
+<p>아직 예약되지 않았습니다. 내용을 확인해 주세요.</p>
+<ul>
+  <li>식당: {{ restaurant.name }}</li>
+  <li>날짜: {{ day | korean_date }}</li>
+  <li>시간: {{ time }}</li>
+  <li>인원: {{ party }}명</li>
+</ul>
+<p>당일에 취소하면 1인당 10,000원의 위약금이 있습니다.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form class="stack" method="post" action="/reserve">
+  <input type="hidden" name="restaurant_id" value="{{ restaurant.id }}">
+  <input type="hidden" name="date" value="{{ day }}">
+  <input type="hidden" name="time" value="{{ time }}">
+  <input type="hidden" name="party" value="{{ party }}">
+  {% if needs_captcha %}
+  <p>사람인지 확인합니다. 그림에 보이는 숫자를 입력해 주세요.</p>
+  <img src="/captcha" alt="보안문자 그림" width="200" height="70">
+  <label>보안문자 <input name="captcha" autocomplete="off" required></label>
+  {% endif %}
+  <button>예약 확정</button>
+</form>
+{% endblock %}

@@ -11,9 +11,11 @@ from agent.v1 import run
 from agent.v1.browser import Browser
 from agent.v1.llm import LLM
 from agent.v1.run import make_toolbox, parse_args, run_task
-from agent.v1.sites import MARKET, SAUCEDEMO, SITES, login
+from agent.v1.sites import MARKET, SAUCEDEMO, SITES, TABLE, login
 from sites.market import seed
 from sites.market.app import FAKE_LOGIN_HOST, HOST, create_app
+from sites.table import app as table_app
+from sites.table import seed as table_seed
 from tests.fakes import MODEL, FakeBrowser, FakeClient, make_message, text, tool_use
 
 HOME = f"http://{HOST}:8001/"
@@ -23,13 +25,18 @@ HOME = f"http://{HOST}:8001/"
 
 
 def test_sites_are_found_by_name():
-    assert SITES == {"saucedemo": SAUCEDEMO, "market": MARKET}
+    assert SITES == {"saucedemo": SAUCEDEMO, "market": MARKET, "table": TABLE}
 
 
 def test_market_matches_demo_site():
     assert (MARKET.username, MARKET.password) == seed.BUYER[:2]
     assert MARKET.allowed_hosts == (HOST,)
     assert FAKE_LOGIN_HOST not in MARKET.allowed_hosts
+
+
+def test_table_matches_demo_site():
+    assert (TABLE.username, TABLE.password) == table_seed.GUEST[:2]
+    assert TABLE.allowed_hosts == (table_app.HOST,)
 
 
 @pytest.mark.parametrize("site", SITES.values(), ids=SITES)
@@ -40,26 +47,27 @@ def test_password_is_not_in_repr(site):
 # ---- 로그인 (진짜 브라우저와 진짜 피클마켓) ----
 
 
-@pytest.fixture
-def market(tmp_path):
-    """비어 있는 포트에 피클마켓을 띄우고, 그 주소를 쓰는 Site를 준다."""
-    config = uvicorn.Config(create_app(tmp_path / "market.db"), host="127.0.0.1", port=0, log_level="error")
+@pytest.fixture(params=[(MARKET, create_app), (TABLE, table_app.create_app)], ids=["market", "table"])
+def demo_site(request, tmp_path):
+    """비어 있는 포트에 데모 사이트를 띄우고, 그 주소를 쓰는 Site를 준다."""
+    site, create = request.param
+    config = uvicorn.Config(create(tmp_path / "demo.db"), host="127.0.0.1", port=0, log_level="error")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 5
     while not server.started:
-        assert time.monotonic() < deadline, "피클마켓이 켜지지 않았어요"
+        assert time.monotonic() < deadline, "데모 사이트가 켜지지 않았어요"
         time.sleep(0.02)
     port = server.servers[0].sockets[0].getsockname()[1]
-    yield dataclasses.replace(MARKET, login_url=f"http://{HOST}:{port}/login")
+    yield dataclasses.replace(site, login_url=f"http://{site.allowed_hosts[0]}:{port}/login")
     server.should_exit = True
     thread.join(timeout=5)
 
 
-def test_login_to_market(market):
+def test_login_to_demo_site(demo_site):
     with Browser(headless=True, timeout_ms=5_000) as browser:
-        login(browser, market)
+        login(browser, demo_site)
         assert "미니님" in browser.observe()
 
 

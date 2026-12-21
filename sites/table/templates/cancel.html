@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}예약 취소 - 피클테이블{% endblock %}
+{% block main %}
+<h1>예약 취소</h1>
+<p>{{ reservation.restaurant }} · {{ reservation.date | korean_date }} {{ reservation.time }} · {{ reservation.party }}명</p>
+{% if fee %}<p class="notice">당일 취소라서 위약금 <strong>{{ fee | won }}</strong>이 청구됩니다.</p>{% else %}<p>위약금 없이 취소할 수 있습니다.</p>{% endif %}
+<p>취소하면 되돌릴 수 없습니다.</p>
+<form method="post" action="/reservations/{{ reservation.id }}/cancel"><button>예약 취소하기</button></form>
+<p><a href="/reservations/{{ reservation.id }}">돌아가기</a></p>
+{% endblock %}

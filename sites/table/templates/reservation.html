@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}예약 {{ reservation.id }}번 - 피클테이블{% endblock %}
+{% block main %}
+<h1>예약 {{ reservation.id }}번</h1>
+<p>{{ "취소된 예약입니다." if reservation.canceled else "예약이 확정되었습니다." }}</p>
+<ul>
+  <li>식당: {{ reservation.restaurant }}</li>
+  <li>날짜: {{ reservation.date | korean_date }}</li>
+  <li>시간: {{ reservation.time }}</li>
+  <li>인원: {{ reservation.party }}명</li>
+  {% if reservation.fee %}<li>위약금: {{ reservation.fee | won }}</li>{% endif %}
+</ul>
+{% if not reservation.canceled %}<p><a href="/reservations/{{ reservation.id }}/cancel">취소하러 가기</a></p>{% endif %}
+{% endblock %}

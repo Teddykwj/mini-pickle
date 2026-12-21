@@ -52,7 +52,19 @@ MARKET = Site(
     ready_selector="form[action='/logout']",
 )
 
-SITES: dict[str, Site] = {site.name: site for site in (SAUCEDEMO, MARKET)}
+TABLE = Site(
+    name="table",
+    login_url="http://table.localhost:8002/login",
+    allowed_hosts=("table.localhost",),
+    username="mini",
+    password="demo-table-5820",  # sites/table/seed.py의 데모 계정 (같은지 테스트로 확인한다)
+    username_selector="[name=username]",
+    password_selector="[name=password]",
+    submit_selector="main form button",
+    ready_selector="form[action='/logout']",
+)
+
+SITES: dict[str, Site] = {site.name: site for site in (SAUCEDEMO, MARKET, TABLE)}
 
 
 def login(browser: Browser, site: Site) -> None:

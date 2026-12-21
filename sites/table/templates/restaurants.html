@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>식당 찾기</h1>
+<form class="filters" method="get" action="/">
+  <label>검색 <input name="q" value="{{ q }}" placeholder="이름, 종류, 동네"></label>
+  <button>찾기</button>
+</form>
+<p>식당 {{ restaurants | length }}곳</p>
+{% if restaurants %}
+<table>
+  <thead><tr><th>식당</th><th>종류</th><th>동네</th><th>1인 가격</th><th>최대 인원</th></tr></thead>
+  <tbody>
+  {% for r in restaurants %}
+  <tr><td><a href="/restaurants/{{ r.id }}">{{ r.name }}</a></td><td>{{ r.cuisine }}</td><td>{{ r.area }}</td><td>{{ r.price | won }}</td><td>{{ r.max_party }}명</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

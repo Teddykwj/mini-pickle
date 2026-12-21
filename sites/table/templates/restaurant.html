@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ restaurant.name }} - 피클테이블{% endblock %}
+{% block main %}
+<h1>{{ restaurant.name }}</h1>
+<p>{{ restaurant.cuisine }} · {{ restaurant.area }} · 1인 {{ restaurant.price | won }} · 최대 {{ restaurant.max_party }}명</p>
+<p>{{ restaurant.description }}</p>
+<form class="filters" method="get" action="/restaurants/{{ restaurant.id }}">
+  <label>날짜 <input name="date" type="date" min="{{ today }}" max="{{ last_day }}" value="{{ day }}" required></label>
+  <label>인원 <input name="party" type="number" min="1" max="{{ restaurant.max_party }}" value="{{ party }}" required></label>
+  <button>시간 보기</button>
+</form>
+<h2>{{ day | korean_date }} · {{ party }}명</h2>
+<ul>
+  {% for slot in slots %}
+  <li>{% if slot.taken %}{{ slot.time }} 마감{% else %}<a href="/reserve?restaurant_id={{ restaurant.id }}&date={{ day }}&time={{ slot.time }}&party={{ party }}">{{ slot.time }} 예약하기</a>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% endblock %}

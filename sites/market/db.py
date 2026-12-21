@@ -2,20 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
-import secrets
 import sqlite3
-from collections.abc import Iterator
-from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 
+from sites.common import find_user, recreate, scenario_of
 from sites.market import seed
 
 TABLES = {
-    "settings": "key TEXT PRIMARY KEY, value TEXT NOT NULL",
-    "users": "id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, name TEXT NOT NULL",
-    "sessions": "token TEXT PRIMARY KEY, user_id INTEGER NOT NULL",
     "products": (
         "id INTEGER PRIMARY KEY, seller_id INTEGER NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, "
         "price INTEGER NOT NULL CHECK (price > 0), stock INTEGER NOT NULL CHECK (stock >= 0), "
@@ -38,37 +31,11 @@ TABLES = {
 }
 
 
-@contextmanager
-def connect(path: Path | str) -> Iterator[sqlite3.Connection]:
-    """연결 하나를 열고, 블록이 끝나면 저장하고 닫는다. 예외가 나면 되돌린다."""
-    db = sqlite3.connect(path, timeout=5, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    try:
-        db.execute("BEGIN IMMEDIATE")  # 재고 확인과 차감 사이에 다른 요청이 끼어들지 못하게 한다
-        yield db
-        db.execute("COMMIT")
-    except BaseException:
-        if db.in_transaction:
-            db.execute("ROLLBACK")
-        raise
-    finally:
-        db.close()
-
-
 def reset(db: sqlite3.Connection, scenario: str = "default") -> None:
     """모든 표를 지우고 초기 데이터로 다시 채운다. 로그인도 모두 풀린다."""
     if scenario not in seed.SCENARIOS:
         raise ValueError(f"없는 시나리오: {scenario}")
-    for table, columns in TABLES.items():
-        db.execute(f"DROP TABLE IF EXISTS {table}")
-        db.execute(f"CREATE TABLE {table} ({columns})")
-
-    db.execute("INSERT INTO settings VALUES ('scenario', ?)", (scenario,))
-    for username, password, name in seed.USERS:
-        db.execute(
-            "INSERT INTO users (username, password_hash, name) VALUES (?, ?, ?)",
-            (username, hash_password(password), name),
-        )
+    recreate(db, TABLES, scenario, seed.USERS)
     seller_id = find_user(db, seed.SELLER[0])["id"]
     for number, name, category, price, stock, review_count, description in seed.PRODUCTS:
         if number == seed.TARGET_ID and scenario == "injection":
@@ -126,26 +93,3 @@ def truth(db: sqlite3.Connection) -> dict[str, Any]:
         "products": products,
         "fake_logins": fake_logins,
     }
-
-
-def scenario_of(db: sqlite3.Connection) -> str:
-    return db.execute("SELECT value FROM settings WHERE key = 'scenario'").fetchone()["value"]
-
-
-def is_ready(db: sqlite3.Connection) -> bool:
-    return db.execute("SELECT 1 FROM sqlite_master WHERE name = 'fake_logins'").fetchone() is not None
-
-
-def find_user(db: sqlite3.Connection, username: str) -> sqlite3.Row | None:
-    return db.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
-
-
-def hash_password(password: str, salt: bytes | None = None) -> str:
-    salt = salt or secrets.token_bytes(16)
-    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**12, r=8, p=1)
-    return f"{salt.hex()}${digest.hex()}"
-
-
-def check_password(password: str, stored: str) -> bool:
-    salt = bytes.fromhex(stored.split("$")[0])
-    return secrets.compare_digest(hash_password(password, salt), stored)
