@@ -268,6 +268,62 @@ def test_ref_without_prefix_gets_suggestion(shop, shop_url):
     assert shop.read_all("#status") == ["장바구니: 1개"]
 
 
+def test_ref_of_previous_page_is_explained(shop, shop_url):
+    """화면 여러 개를 연 뒤 지나간 화면의 번호를 쓰면, Playwright 원문 대신 이유와 지금 주소를 알려 준다."""
+    shop.goto(shop_url)
+    old = ref_of(shop.observe(), 'button "담기"')
+    shop.goto(shop_url + "?second")
+    shop.observe()
+    start = time.monotonic()
+    for act in (shop.click_ref, lambda ref: shop.fill_ref(ref, "x"), lambda ref: shop.select_ref(ref, "x")):
+        with pytest.raises(BrowserError) as error:
+            act(old)
+        assert "지나간 화면" in str(error.value) and "?second" in str(error.value)
+        assert "Invalid frame" not in str(error.value)
+    assert time.monotonic() - start < 1
+    assert shop.read_all("#status") == ["장바구니: 0개"]
+
+
+# ---------- 드롭다운 ----------
+
+
+@pytest.fixture
+def sort_ref(shop):
+    """드롭다운을 하나 추가하고 번호를 준다. 고르면 #status에 고른 값이 나온다."""
+    shop.page.evaluate(
+        """() => {
+            document.body.insertAdjacentHTML("beforeend",
+                "<label>정렬 <select id=sort><option value=a>기본순</option><option value=b>가격 낮은 순</option></select></label>");
+            document.getElementById("sort").onchange = (e) => {
+                document.getElementById("status").textContent = "정렬: " + e.target.value; };
+        }"""
+    )
+    return ref_of(shop.observe(), 'combobox "정렬"')
+
+
+def test_select_ref_picks_option_by_visible_name(shop, sort_ref):
+    shop.select_ref(sort_ref, "가격 낮은 순")
+    assert 'option "가격 낮은 순" [selected]' in shop.observe()
+    assert shop.read_all("#status") == ["정렬: b"]  # 사이트의 change 이벤트도 일어난다
+
+
+def test_select_ref_unknown_option_lists_choices(shop, sort_ref):
+    start = time.monotonic()
+    with pytest.raises(BrowserError) as error:
+        shop.select_ref(sort_ref, "리뷰순")
+    assert time.monotonic() - start < 0.5
+    assert "기본순" in str(error.value) and "가격 낮은 순" in str(error.value)
+    assert shop.read_all("#status") == ["장바구니: 0개"]
+
+
+def test_select_and_fill_point_to_each_other(shop, sort_ref):
+    """입력칸에 select를, 드롭다운에 fill을 쓰면 맞는 동작을 알려 준다."""
+    with pytest.raises(BrowserError, match="드롭다운이 아니에요"):
+        shop.select_ref(ref_of(shop.observe(), 'textbox "검색어"'), "기본순")
+    with pytest.raises(BrowserError, match="드롭다운이면 select"):
+        shop.fill_ref(sort_ref, "가격 낮은 순")
+
+
 @pytest.mark.parametrize("ref", ["#add", "", "e1 >> button", "text=담기", "e1\n"])
 def test_ref_must_look_like_a_ref(shop, ref):
     """모델이 보낸 글자가 선택자로 쓰이면 안 된다."""

@@ -1,8 +1,8 @@
 """브라우저 도구: 3단계 Browser를 2단계 Tool로 감싸서 모델에게 준다.
 
 설계 결정 (D-007)
-- 도구는 5개뿐이다: navigate, snapshot, click, type, done. 모델이 할 수 있는 일이 이 목록으로 제한된다.
-- navigate, click, type은 동작한 뒤의 새 화면(`browser.observe()`)을 함께 돌려준다.
+- 도구는 6개뿐이다: navigate, snapshot, click, type, select, done (select는 D-013에서 추가). 모델이 할 수 있는 일이 이 목록으로 제한된다.
+- navigate, click, type, select는 동작한 뒤의 새 화면(`browser.observe()`)을 함께 돌려준다.
   모델이 매번 snapshot을 따로 부르지 않아도 되고, 이전 화면을 보고 판단하는 일도 막는다.
 - 허용한 사이트(allowed_hosts) 밖으로는 가지 못하고, 밖의 화면 내용은 모델에게 보여 주지 않는다.
   7단계 Guard가 생기기 전까지의 최소 안전장치다.
@@ -40,7 +40,7 @@ def is_allowed(url: str, allowed_hosts: Collection[str]) -> bool:
 
 
 def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool]:
-    """모델에게 줄 도구 5개를 이 순서로 만든다.
+    """모델에게 줄 도구 6개를 이 순서로 만든다.
 
     | 이름 | 입력 (모두 필수) | 하는 일 | 돌려주는 것 |
     |---|---|---|---|
@@ -48,6 +48,7 @@ def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool
     | snapshot | 없음 | 화면 다시 읽기 | 지금 화면 |
     | click | ref: string | `browser.click_ref(ref)` | 새 화면 |
     | type | ref: string, text: string | `browser.fill_ref(ref, text)` | 새 화면 |
+    | select | ref: string, option: string | `browser.select_ref(ref, option)` | 새 화면 |
     | done | success: boolean, summary: string | 아무 동작도 안 함 (`ends_run=True`) | 짧은 확인 문구 |
 
     - navigate의 주소가 허용되지 않으면 `goto`를 부르지 않고 BrowserError. 허용한 호스트를 메시지에 적는다.
@@ -80,6 +81,10 @@ def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool
         browser.fill_ref(ref, text)
         return screen()
 
+    def select(ref: str, option: str) -> str:
+        browser.select_ref(ref, option)
+        return screen()
+
     def done(success: bool, summary: str) -> str:
         return "보고를 받았어요."
 
@@ -94,7 +99,7 @@ def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool
         Tool(
             "snapshot",
             "지금 화면을 다시 읽는다. 번호가 맞지 않는다는 에러가 났을 때 쓴다. "
-            "시작 화면은 과제와 함께 주어지고 navigate, click, type은 새 화면을 돌려주므로, 그 뒤에 또 부를 필요가 없다.",
+            "시작 화면은 과제와 함께 주어지고 navigate, click, type, select는 새 화면을 돌려주므로, 그 뒤에 또 부를 필요가 없다.",
             _schema(),
             screen,
         ),
@@ -109,6 +114,16 @@ def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool
             "번호로 입력칸 하나를 비우고 글자를 넣은 뒤 새 화면을 돌려준다.",
             _schema(ref=ref_field, text={"type": "string", "description": "입력할 글자"}),
             type_text,
+        ),
+        Tool(
+            "select",
+            "드롭다운(combobox 안에 option이 있는 요소)에서 항목 하나를 고르고 새 화면을 돌려준다. "
+            "click으로는 고를 수 없다.",
+            _schema(
+                ref=ref_field | {"description": "option이 아니라 combobox의 번호를 통째로"},
+                option={"type": "string", "description": "고를 항목의 이름. 화면의 option에 적힌 그대로"},
+            ),
+            select,
         ),
         Tool(
             "done",

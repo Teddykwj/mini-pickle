@@ -118,6 +118,9 @@ class FakeBrowser:
     def fill_ref(self, ref: str, text: str) -> None:
         self._act("fill_ref", ref, text)
 
+    def select_ref(self, ref: str, option: str) -> None:
+        self._act("select_ref", ref, option)
+
     def observe(self) -> str:
         self._act("observe")
         return self.screen

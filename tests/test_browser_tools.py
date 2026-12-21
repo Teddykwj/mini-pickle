@@ -64,12 +64,12 @@ def test_screen_outside_allowed_site_is_not_shown(toolbox, browser):
     assert toolbox.execute("snapshot", {}).is_error
 
 
-# ---------- 도구 5개 ----------
+# ---------- 도구 6개 ----------
 
 
 def test_tool_names_and_schemas(toolbox):
     params = toolbox.params()
-    assert [p["name"] for p in params] == ["navigate", "snapshot", "click", "type", "done"]
+    assert [p["name"] for p in params] == ["navigate", "snapshot", "click", "type", "select", "done"]
     for param in params:
         schema = param["input_schema"]
         assert schema["type"] == "object"
@@ -85,6 +85,7 @@ def test_tool_names_and_schemas(toolbox):
         ("navigate", {"url": "https://shop.test/cart"}, ("goto", "https://shop.test/cart")),
         ("click", {"ref": "e5"}, ("click_ref", "e5")),
         ("type", {"ref": "e7", "text": "텀블러"}, ("fill_ref", "e7", "텀블러")),
+        ("select", {"ref": "e9", "option": "가격 낮은 순"}, ("select_ref", "e9", "가격 낮은 순")),
     ],
 )
 def test_actions_return_new_screen(toolbox, browser, name, tool_input, call):

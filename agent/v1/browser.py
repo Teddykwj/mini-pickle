@@ -239,6 +239,27 @@ class Browser:
         """번호의 입력칸을 비우고 text를 넣는다. 에러 처리는 `click_ref`와 같다."""
         self._act(self._ref_selector(ref), lambda locator: locator.fill(text))
 
+    def select_ref(self, ref: str, option: str) -> None:
+        """번호의 드롭다운(`<select>`)에서 화면에 보이는 이름이 option인 항목을 고른다.
+
+        드롭다운이 아니거나 그런 항목이 없으면 기다리지 않고 BrowserError. 고를 수 있는 이름을 모두 알려 준다.
+        """
+        selector = self._ref_selector(ref)
+        choices: list[str] | None = None
+
+        def read_choices(locator: Locator) -> None:
+            nonlocal choices
+            choices = locator.evaluate(
+                "el => el.tagName === 'SELECT' ? [...el.options].map(o => o.label.trim()) : null"
+            )
+
+        self._act(selector, read_choices)
+        if choices is None:
+            raise BrowserError(f"번호 {ref}인 요소는 드롭다운이 아니에요. 입력칸이면 type, 버튼이면 click을 쓰세요.")
+        if option not in choices:
+            raise BrowserError(f"드롭다운에 {option!r} 항목이 없어요. 고를 수 있는 항목: {', '.join(choices)}")
+        self._act(selector, lambda locator: locator.select_option(label=option))
+
     # ---------- 내부 ----------
 
     def _ref_snapshot(self) -> str:
@@ -257,7 +278,16 @@ class Browser:
                 f"번호 모양이 아니에요: {ref!r}. snapshot에 나온 [ref=f1e12]의 f1e12처럼 번호만 쓰세요."
             )
         selector = f"aria-ref={ref}"
-        if self.page.locator(selector).count() == 0:
+        try:
+            found = self.page.locator(selector).count()
+        except PlaywrightError as error:
+            if "Invalid frame" not in str(error):
+                raise BrowserError(f"번호 {ref}를 찾지 못했어요: {_first_line(error)}") from error
+            raise BrowserError(
+                f"번호 {ref}는 지금 화면의 번호가 아니에요. 지나간 화면의 번호일 수 있어요. 지금 화면은 {self.url}이고, "
+                "마지막으로 연 화면의 번호만 쓸 수 있어요. 다른 화면을 조작하려면 그 화면으로 다시 이동하세요."
+            ) from error
+        if found == 0:
             raise BrowserError(f"번호 {ref}인 요소가 지금 화면에 없어요. {self._ref_hint(ref)}")
         return selector
 
@@ -314,6 +344,10 @@ class Browser:
                 raise BrowserError(
                     f"선택자에 맞는 요소가 {locator.count()}개예요: {selector}. "
                     "하나만 가리키도록 더 구체적인 선택자를 쓰세요."
+                ) from error
+            if "Element is not an <input>" in str(error):
+                raise BrowserError(
+                    f"글자를 넣을 수 있는 입력칸이 아니에요: {selector}. 드롭다운이면 select, 버튼이면 click을 쓰세요."
                 ) from error
             raise BrowserError(f"{selector}에서 동작이 실패했어요: {_first_line(error)}") from error
 

@@ -46,7 +46,7 @@ def test_run_task_connects_llm_tools_and_browser():
     assert browser.calls == [("observe",), ("click_ref", "e5"), ("observe",)]  # 맨 앞은 시작 화면
     assert len(logs) == 3  # 단계 2개 + [final]
     first_call = llm.client.messages.calls[0]
-    assert [t["name"] for t in first_call["tools"]] == ["navigate", "snapshot", "click", "type", "done"]
+    assert [t["name"] for t in first_call["tools"]] == ["navigate", "snapshot", "click", "type", "select", "done"]
 
 
 def test_run_task_limits_site_and_steps():
