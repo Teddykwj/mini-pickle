@@ -264,8 +264,8 @@ uv run playwright install chromium
   - 도구 허용 목록, 권한 모드, hooks(도구 실행 전후 가로채기)
 
 **할 일**
-- [ ] 6-1. `mcp_servers/browser_server.py`: v1 브라우저 도구 5개를 MCP 서버로 노출 (`agent/v1/browser.py` 재사용, `uv add mcp`, FastMCP 사용)
-- [ ] 6-2. Claude Code에 내 MCP 서버 연결해서 테스트
+- [x] 6-1. `mcp_servers/browser_server.py`: v1 브라우저 도구 5개를 MCP 서버로 노출 (`agent/v1/browser.py` 재사용, `uv add mcp`, FastMCP 사용)
+- [x] 6-2. Claude Code에 내 MCP 서버 연결해서 테스트
   ```bash
   claude mcp add mini-pickle-browser -- uv run mcp_servers/browser_server.py
   ```

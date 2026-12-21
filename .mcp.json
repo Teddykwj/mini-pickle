@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "mini-pickle-browser": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "python",
+        "-m",
+        "mcp_servers.browser_server",
+        "--site",
+        "market"
+      ],
+      "env": {}
+    }
+  }
+}
