@@ -270,7 +270,7 @@ uv run playwright install chromium
   claude mcp add mini-pickle-browser -- uv run mcp_servers/browser_server.py
   ```
 - [x] 6-3. `agent/v2/`: Claude Agent SDK로 같은 에이전트 구현, 도구는 내 MCP 서버 사용
-- [ ] 6-4. v1과 v2를 같은 과제로 비교
+- [x] 6-4. v1과 v2를 같은 과제로 비교
 
 **Claude Code 프롬프트**
 > "MCP의 구조와 Claude Agent SDK의 동작 방식을 설명해 줘. 내가 2단계에서 직접 짠 루프와 무엇이 같고 무엇이 다른지 대응표로 보여 줘."
