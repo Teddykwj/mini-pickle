@@ -65,7 +65,7 @@ docs/           ROADMAP, learning-notes, decisions, failures, results, assets/(�
 - [x] 3 브라우저 모듈 (Playwright 기초)
 - [x] 4 v1 에이전트 조립 + 트레이싱
 - [x] 5 데모 사이트
-- [ ] 6 MCP 서버 + Agent SDK(v2)
+- [x] 6 MCP 서버 + Agent SDK(v2)
 - [ ] 7 Guard
 - [ ] 8 금고 + Redactor
 - [ ] 9 검증기 + 벤치 + 실험
