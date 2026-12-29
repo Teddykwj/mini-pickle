@@ -15,6 +15,7 @@ from mcp.client import Client
 from agent.v1.browser import BrowserError
 from agent.v1.redact import MASK
 from agent.v1.sites import Site
+from mcp_servers import browser_server
 from mcp_servers.browser_server import MCP_TOOLS, BrowserWorker, create_server, parse_args
 from tests.fakes import FakeBrowser
 
@@ -197,6 +198,52 @@ def test_concurrent_calls_all_run_on_the_browser_thread(started, browser, events
     login_thread = events[1][1]
     assert browser.threads == {login_thread}
     assert sum(call[0] == "click_ref" for call in browser.calls) == 6
+
+
+def test_guard_runs_on_the_browser_thread_and_blocks(browser):
+    """승인을 묻는 동안 이벤트 루프가 멈추지 않으려면 Guard도 브라우저 스레드에서 불려야 한다."""
+    threads = []
+
+    class NoGuard:
+        def __init__(self, opened):
+            assert opened is browser
+
+        def check(self, name, arguments):
+            threads.append(threading.get_ident())
+            return "막았어요" if name == "click" else None
+
+    worker = BrowserWorker(
+        SITE, open_browser=lambda: _nullcontext(browser), log_in=lambda opened, site: None, make_guard=NoGuard
+    )
+    worker.start()
+    try:
+        text, is_error, _ = call(worker, "click", {"ref": "e5"})
+        assert is_error and "막았어요" in text and browser.calls == []
+        assert not call(worker, "snapshot", {})[1]
+        assert browser.threads == set(threads) and threading.get_ident() not in threads
+    finally:
+        worker.close()
+
+
+@pytest.mark.parametrize("extra, allowed", [([], False), (["--allow-input"], True)])
+def test_stdio_server_never_confirms(monkeypatch, extra, allowed):
+    """stdio 서버는 물어볼 사람이 없다. 입력은 미리 허락할 수 있지만 확정은 늘 거부한다."""
+    made = {}
+
+    class Worker:
+        def __init__(self, site, open_browser, make_guard):
+            made["guard"] = make_guard("브라우저")
+
+        start = close = lambda self: None
+
+    class Server:
+        def run(self, transport):
+            assert transport == "stdio"
+
+    monkeypatch.setattr(browser_server, "BrowserWorker", Worker)
+    monkeypatch.setattr(browser_server, "create_server", lambda worker: Server())
+    browser_server.main(["--site", "market", *extra])
+    assert made["guard"].approve is None and made["guard"]._input_allowed is allowed
 
 
 # ---------- 실행 인자 ----------

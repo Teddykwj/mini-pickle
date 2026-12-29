@@ -9,6 +9,7 @@ v1에서 직접 짠 것(루프, tool_use와 tool_result 짝 맞추기, 비용 �
 - 비용은 v1과 같은 `.env`의 API 키로 낸다. 키가 있으면 SDK는 Claude Code 로그인보다 키를 먼저 쓴다.
 - 내 컴퓨터의 Claude Code 설정, CLAUDE.md, 스킬, 다른 MCP 서버가 섞이지 않게 격리한다.
 - 기본 도구(Bash, Read 등)는 모두 끄고 내 MCP 서버의 도구 5개만 준다.
+- MCP 서버는 같은 프로세스에서 돌린다. Guard가 터미널에서 승인을 물을 수 있게 하려고 바꿨다 (D-017).
 - v1의 done 대신 `output_format`으로 `{success, summary}` 보고를 받는다.
 
 SDK가 보내는 메시지 순서 (직접 돌려서 확인한 것)
@@ -26,10 +27,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
-import sys
-from collections.abc import AsyncGenerator, Callable
-from contextlib import aclosing
+import threading
+from collections.abc import AsyncGenerator, Callable, Coroutine
+from contextlib import aclosing, suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -47,10 +49,14 @@ from claude_agent_sdk import (
     query,
 )
 from dotenv import load_dotenv
+from mcp.server.mcpserver import MCPServer
 
+from agent.guard.guard import Guard, ask_until, terminal_approve
+from agent.v1.browser import Browser
 from agent.v1.loop import RunResult, Step
+from agent.v1.run import guarded
 from agent.v1.sites import SAUCEDEMO, SITES, Site
-from mcp_servers.browser_server import MCP_TOOLS
+from mcp_servers.browser_server import MCP_TOOLS, BrowserWorker, create_server, sdk_config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SERVER_NAME = "browser"
@@ -101,32 +107,31 @@ class AgentRun:
     output_tokens: int
 
 
-def build_options(site: Site, model: str, max_turns: int = MAX_TURNS, headed: bool = False) -> ClaudeAgentOptions:
+def build_options(
+    server: MCPServer, model: str, max_turns: int = MAX_TURNS, system_prompt: str = SYSTEM_PROMPT
+) -> ClaudeAgentOptions:
     """SDK 옵션을 만든다. 아무것도 실행하지 않는다.
 
     | 옵션 | 값 | 이유 |
     |---|---|---|
-    | model, system_prompt | 인자, SYSTEM_PROMPT | |
+    | model, system_prompt | 인자 | |
     | tools | [] | 기본 도구를 모두 끈다. allowed_tools만으로는 꺼지지 않는다 |
-    | mcp_servers | SERVER_NAME 하나, stdio | `sys.executable -m mcp_servers.browser_server --site 이름` (headed면 `--headed`) |
-    | allowed_tools | TOOL_PREFIX + MCP_TOOLS 5개 | 묻지 않고 실행해도 되는 도구 |
+    | mcp_servers | SERVER_NAME 하나, 같은 프로세스 | Guard가 승인 함수를 바로 부를 수 있게 (D-017) |
+    | allowed_tools | TOOL_PREFIX + MCP_TOOLS 5개 | SDK는 묻지 않는다. 위험한 행동은 Guard가 묻는다 |
     | permission_mode | "dontAsk" | 허용 목록에 없으면 묻지 않고 거절한다 |
     | setting_sources, skills | [], [] | 내 설정과 스킬을 읽지 않는다. None은 "모두 읽기"다 |
     | strict_mcp_config | True | `.mcp.json` 같은 다른 MCP 서버를 읽지 않는다 |
     | output_format | {"type": "json_schema", "schema": REPORT_SCHEMA} | 보고 모양을 보장받는다 |
     | max_turns, max_budget_usd | 인자, MAX_BUDGET_USD | 끝없이 돌거나 돈을 쓰지 않게 |
-    | cwd | PROJECT_ROOT | 어디서 실행해도 `-m mcp_servers...`를 찾게 |
+    | cwd | PROJECT_ROOT | 어디서 실행해도 같게 |
 
-    비밀번호는 옵션 어디에도 넣지 않는다. 서버가 site 이름만 받아 스스로 로그인한다.
+    비밀번호는 옵션 어디에도 넣지 않는다. Claude Code 프로세스에는 도구 결과만 간다.
     """
-    server_args = ["-m", "mcp_servers.browser_server", "--site", site.name]
-    if headed:
-        server_args.append("--headed")
     return ClaudeAgentOptions(
         model=model,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt,
         tools=[],
-        mcp_servers={SERVER_NAME: {"type": "stdio", "command": sys.executable, "args": server_args}},
+        mcp_servers={SERVER_NAME: sdk_config(server)},
         allowed_tools=[TOOL_PREFIX + name for name in MCP_TOOLS],
         permission_mode="dontAsk",
         setting_sources=[],
@@ -283,6 +288,52 @@ async def run_task(
     return collect_result(messages)
 
 
+async def until_stopped(work: Coroutine[Any, Any, AgentRun], stopping: threading.Event) -> AgentRun:
+    """work를 돌린다. Ctrl+C로 취소되면 SDK보다 **먼저** 알아채고 stopping을 켠다.
+
+    그냥 await하면 SDK가 취소를 먼저 받아 정리하느라 5초쯤 쓰고, 그동안 승인 창이 열려 있다.
+    그 사이에 친 y로 실제 예약이 된 적이 있다. shield로 감싸면 취소가 여기에 먼저 온다.
+    """
+    running = asyncio.ensure_future(work)
+    try:
+        return await asyncio.shield(running)
+    except asyncio.CancelledError:
+        stopping.set()
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+        raise
+
+
+def run_on_site(
+    task: str,
+    site: Site,
+    model: str,
+    make_guard: Callable[[Browser], Guard] | None = None,
+    max_turns: int = MAX_TURNS,
+    headed: bool = False,
+    log: Callable[[str], None] = print,
+    ask: Callable[..., AsyncGenerator[Message]] = query,
+    stopping: threading.Event | None = None,
+) -> AgentRun:
+    """브라우저 열기와 로그인 → 과제 하나 → 브라우저 닫기. 벤치도 이 함수를 부른다.
+
+    make_guard를 주면 확정 버튼을 눌러도 되는 프롬프트(`guarded`)를 쓴다. 주지 않으면 누르지 말라는 v1 규칙 그대로다.
+    """
+    worker = BrowserWorker(site, open_browser=lambda: Browser(headless=not headed), make_guard=make_guard)
+    prompt = SYSTEM_PROMPT if make_guard is None else guarded(SYSTEM_PROMPT)
+    worker.start()  # 사이트가 꺼져 있으면 여기서 멈춘다 (모델을 부르기 전)
+    try:
+        options = build_options(create_server(worker), model, max_turns, prompt)
+        return asyncio.run(until_stopped(run_task(task, options, log=log, ask=ask), stopping or threading.Event()))
+    except KeyboardInterrupt:
+        with suppress(Exception):  # Ctrl+C는 브라우저 프로세스에도 가서, 이미 죽어 있으면 닫다가 에러가 난다
+            worker.close()
+        raise
+    finally:
+        worker.close()
+
+
 def format_summary(run: AgentRun) -> str:
     """v1과 같은 모양의 한 줄 요약: `[done 성공] 턴 4 | 단계 3 | in=12000 out=300 | $0.001350`"""
     result = run.result
@@ -320,8 +371,21 @@ def main(argv: list[str] | None = None) -> None:
     site = SITES[args.site]
 
     print(f"모델: {model} | 사이트: {site.name} | 과제: {args.task}")
-    options = build_options(site, model, max_turns=args.max_turns, headed=args.headed)
-    run = asyncio.run(run_task(args.task, options, ask=query))
+    stopping = threading.Event()
+    approve = partial(terminal_approve, ask=ask_until(stopping))
+    try:
+        run = run_on_site(
+            args.task,
+            site,
+            model,
+            make_guard=lambda browser: Guard(browser, approve=approve),
+            max_turns=args.max_turns,
+            headed=args.headed,
+            ask=query,
+            stopping=stopping,
+        )
+    except KeyboardInterrupt:
+        raise SystemExit("\n[중단됨] 승인하지 않은 행동은 실행하지 않았어요.") from None
     print(run.result.final_text)
     print(format_summary(run))
 

@@ -28,11 +28,14 @@ import re
 import time
 from collections.abc import Callable
 from types import TracebackType
+from typing import Any
 
 from playwright.sync_api import Browser as PlaywrightBrowser
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, Playwright, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+from agent.guard.policy import Target
 
 DEFAULT_TIMEOUT_MS = 5_000
 ERROR_PAGE_WAIT_MS = 2_000  # 실패한 이동 뒤 오류 페이지를 기다리는 최대 시간
@@ -42,6 +45,36 @@ SETTLE_POLL_MS = 50  # 스냅샷을 다시 찍는 간격
 SETTLE_LIMIT_MS = 3_000  # 계속 변하는 화면(시계, 광고)이라도 이만큼만 기다린다
 REF_PATTERN = re.compile(r"(f\d+)?e\d+")  # e95. 페이지를 옮겨 다니거나 iframe 안이면 f1e2처럼 앞이 붙는다
 GOTO_ATTEMPTS = 3  # 이동이 앞선 이동에 끊겼을 때 다시 시도하는 최대 횟수
+
+
+# 번호가 가리킨 요소의 실제 정보를 읽는다 (`describe_ref`). 키는 `Target`의 필드 이름과 같다.
+# - 버튼 안의 글자나 아이콘을 가리켜도 감싼 버튼을 본다.
+# - form.action은 같은 이름의 입력칸이 가로챌 수 있어서 속성(getAttribute)으로 읽는다.
+DESCRIBE_JS = """el => {
+  let e = el.closest('button, a, input, select, textarea, label') || el;
+  if (e.tagName === 'LABEL' && e.control) e = e.control;
+  const clean = s => (s || '').trim();
+  const labelOf = x => clean(x.getAttribute('aria-label')) || clean(x.labels && x.labels[0] && x.labels[0].innerText);
+  const form = e.form || null;
+  const type = e.tagName === 'A' ? '' : clean(e.type);
+  const submits = form && ['BUTTON', 'INPUT'].includes(e.tagName) && ['submit', 'image'].includes(type);
+  const attr = (own, name) => e.getAttribute(own) ?? form.getAttribute(name);
+  const link = e.tagName === 'A' ? e.getAttribute('href') : null;
+  const main = document.querySelector('main') || document.body;
+  return {
+    tag: e.tagName,
+    type,
+    text: clean(e.innerText) || (['submit', 'button'].includes(type) ? clean(e.value) : ''),
+    label: labelOf(e),
+    name: clean(e.getAttribute('name')),
+    href: link && !link.startsWith('#') ? e.href : '',
+    method: submits ? (attr('formmethod', 'method') || 'get').toLowerCase() : '',
+    action: submits ? new URL(attr('formaction', 'action') || location.href, document.baseURI).href : '',
+    fields: submits ? [...form.elements].filter(x => x.name).map(x =>
+      [labelOf(x) || x.name, x.type === 'password' ? '[가림]' : String(x.value)]) : [],
+    page_text: clean(main.innerText).slice(0, 2000),
+  };
+}"""
 
 
 class BrowserError(Exception):
@@ -259,6 +292,18 @@ class Browser:
         if option not in choices:
             raise BrowserError(f"드롭다운에 {option!r} 항목이 없어요. 고를 수 있는 항목: {', '.join(choices)}")
         self._act(selector, lambda locator: locator.select_option(label=option))
+
+    def describe_ref(self, ref: str) -> Target:
+        """번호가 가리킨 요소의 실제 정보. Guard가 누르기 전에 무슨 버튼인지 확인할 때 쓴다 (D-017).
+
+        - 화면을 바꾸지 않는다. `DESCRIBE_JS`를 그 요소에서 실행하고(`locator.evaluate`) 결과로 `Target`을 만든다.
+          JS가 준 fields는 리스트의 리스트다. `Target`은 frozen이고 서로 비교하므로 튜플의 튜플로 바꾼다.
+        - 번호 확인과 에러 안내는 `click_ref`와 같다 (`_ref_selector`, `_act`).
+        """
+        found: dict[str, Any] = {}
+        self._act(self._ref_selector(ref), lambda locator: found.update(locator.evaluate(DESCRIBE_JS)))
+        found["fields"] = tuple((name, value) for name, value in found["fields"])
+        return Target(**found)
 
     # ---------- 내부 ----------
 

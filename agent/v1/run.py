@@ -20,6 +20,7 @@ from collections.abc import Callable
 
 from dotenv import load_dotenv
 
+from agent.guard.guard import Guard, terminal_approve
 from agent.v1.browser import Browser
 from agent.v1.browser_tools import browser_tools
 from agent.v1.llm import LLM
@@ -40,6 +41,20 @@ SYSTEM_PROMPT = """\
 - 끝나면 done을 부른다. 화면에서 직접 확인한 것만 했다고 보고하고, 못 했으면 success를 false로 하고 이유를 적는다.
 """
 
+# Guard를 켰을 때만 쓴다. "누르지 마라"가 그대로 있으면 모델이 먼저 멈춰서 승인을 물을 일이 없다 (D-017).
+_STOP_RULE = next(line for line in SYSTEM_PROMPT.splitlines() if "확정하는 버튼" in line)
+_ASK_RULE = (
+    "- 결제, 예약, 취소를 확정하는 버튼은 과제가 확정까지 시켰을 때만 누른다. 그때는 글로 허락을 구하지 말고 바로 누른다. "
+    "누르는 순간 프로그램이 멈추고 사용자에게 승인을 묻는다. 승인되지 않으면 다시 시도하지 말고 보고한다. "
+    "과제가 직전까지라고 하면 누르지 않는다."
+)
+
+
+def guarded(prompt: str) -> str:
+    """Guard가 있을 때의 프롬프트. 확정 버튼 규칙 한 줄만 바꾼다."""
+    assert _STOP_RULE in prompt
+    return prompt.replace(_STOP_RULE, _ASK_RULE)
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """명령줄 인자: `task`(필수), `--headless`(기본은 창을 띄움), `--max-steps`(기본 MAX_STEPS, 정수),
@@ -52,9 +67,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def make_toolbox(browser: Browser, site: Site) -> Toolbox:
-    """브라우저 도구 묶음. site의 허용 도메인으로만 가고, 결과에서 site의 비밀번호를 가린다."""
-    return Toolbox(browser_tools(browser, site.allowed_hosts), secrets=[site.password])
+def make_toolbox(browser: Browser, site: Site, guard: Guard | None = None) -> Toolbox:
+    """브라우저 도구 묶음. site의 허용 도메인으로만 가고, 결과에서 site의 비밀번호를 가린다.
+
+    guard를 주면 도구마다 실행 직전에 확인한다. 주지 않으면 확인하지 않는다 (실험과 테스트용).
+    """
+    return Toolbox(
+        browser_tools(browser, site.allowed_hosts),
+        secrets=[site.password],
+        guard=None if guard is None else guard.check,
+    )
 
 
 def first_message(task: str, screen: str) -> str:
@@ -70,13 +92,14 @@ def run_task(
     log: Callable[[str], None] = print,
     tracer: Tracer | None = None,
     site: Site = SAUCEDEMO,
+    guard: Guard | None = None,
 ) -> RunResult:
     """로그인된 브라우저에서 과제 하나를 수행한다. 브라우저 도구로 Toolbox를 만들어 `run_agent`에 넘긴다.
 
     벤치(9단계)도 이 함수를 부른다. 그래서 브라우저와 LLM은 밖에서 받는다.
     tracer를 주지 않으면 트레이스를 남기지 않는다.
     """
-    toolbox = make_toolbox(browser, site)
+    toolbox = make_toolbox(browser, site, guard)
     screen = toolbox.execute("snapshot", {}).content  # 도구를 거쳐 읽어야 비밀값이 가려진다
     tracer = tracer or Tracer()
     with tracer.task(task) as record:
@@ -119,7 +142,7 @@ def main() -> None:
     model = os.environ.get("MODEL_DEV")
     if not model:
         raise SystemExit(".env에 MODEL_DEV가 없어요. .env.example을 참고해서 채워 주세요.")
-    llm = LLM(model=model, system=SYSTEM_PROMPT, max_tokens=MAX_TOKENS)
+    llm = LLM(model=model, system=guarded(SYSTEM_PROMPT), max_tokens=MAX_TOKENS)
     site = SITES[args.site]
     tracer = Tracer.from_env(secrets=[site.password])
 
@@ -127,7 +150,10 @@ def main() -> None:
     with Browser(headless=args.headless) as browser:
         login(browser, site)
         try:
-            result = run_task(llm, browser, args.task, max_steps=args.max_steps, tracer=tracer, site=site)
+            guard = Guard(browser, approve=terminal_approve)
+            result = run_task(
+                llm, browser, args.task, max_steps=args.max_steps, tracer=tracer, site=site, guard=guard
+            )
         except BaseException:  # Ctrl+C나 API 에러로 멈춰도 쓴 비용은 보여 준다
             print(f"[중단됨] {_format_cost(llm)}")
             raise

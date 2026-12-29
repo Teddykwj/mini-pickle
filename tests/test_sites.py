@@ -120,8 +120,10 @@ def test_main_passes_site_everywhere(monkeypatch):
         seen["secrets"] = list(secrets)
         return run.Tracer()
 
-    def fake_run_task(*args, site, **kwargs):
+    def fake_run_task(llm, *args, site, guard, **kwargs):
         seen["run_task"] = site
+        seen["approve"] = guard.approve
+        seen["prompt"] = llm.system
         raise Stop
 
     class NoBrowser:
@@ -144,4 +146,6 @@ def test_main_passes_site_everywhere(monkeypatch):
     monkeypatch.setattr(run.Tracer, "from_env", from_env)
     with pytest.raises(Stop):
         run.main()
+    assert seen.pop("approve") is run.terminal_approve  # 위험한 행동은 터미널에서 묻는다
+    assert "승인을 묻는다" in seen.pop("prompt")
     assert seen == {"secrets": [MARKET.password], "login": MARKET, "run_task": MARKET}

@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import threading
 
 import pytest
 from claude_agent_sdk import (
@@ -17,10 +18,14 @@ from claude_agent_sdk import (
     ToolUseBlock,
     UserMessage,
 )
+from mcp.server import Server
 
+from agent.guard.guard import terminal_approve
 from agent.v1.run import SYSTEM_PROMPT as V1_PROMPT
+from agent.v1.run import guarded
 from agent.v1.sites import MARKET, SITES
 from agent.v2 import run as v2
+from mcp_servers.browser_server import BrowserWorker, create_server
 
 MODEL = "claude-haiku-5-5"
 REPORT = {"success": True, "summary": "가장 싼 것은 9,900원이에요."}
@@ -87,7 +92,7 @@ def normal_run():
 
 @pytest.fixture
 def options():
-    return v2.build_options(MARKET, MODEL, max_turns=7)
+    return v2.build_options(create_server(BrowserWorker(MARKET)), MODEL, max_turns=7)
 
 
 def test_only_my_mcp_tools_are_available(options):
@@ -104,20 +109,24 @@ def test_my_computer_settings_do_not_leak_in(options):
     assert options.strict_mcp_config is True
 
 
-def test_server_is_started_with_site_name_only(options):
+def test_server_runs_in_this_process(options):
     assert list(options.mcp_servers) == ["browser"]
-    server = options.mcp_servers["browser"]
-    assert server["type"] == "stdio"
-    assert server["args"] == ["-m", "mcp_servers.browser_server", "--site", "market"]
-    assert (v2.PROJECT_ROOT / "mcp_servers" / "browser_server.py").exists()
-    assert str(options.cwd) == str(v2.PROJECT_ROOT)
-    headed = v2.build_options(MARKET, MODEL, headed=True)
-    assert headed.mcp_servers["browser"]["args"][-1] == "--headed"
+    config = options.mcp_servers["browser"]
+    assert config["type"] == "sdk"
+    assert isinstance(config["instance"], Server)  # mcp가 비공개 속성을 바꾸면 여기서 알 수 있다
 
 
 @pytest.mark.parametrize("site", SITES.values(), ids=SITES)
 def test_password_is_nowhere_in_options(site):
-    assert site.password not in repr(v2.build_options(site, MODEL))
+    assert site.password not in repr(v2.build_options(create_server(BrowserWorker(site)), MODEL))
+
+
+def test_prompt_lets_guard_ask():
+    """확정 버튼 규칙만 바뀌고, 나머지 규칙은 그대로다."""
+    before, after = v2.SYSTEM_PROMPT.splitlines(), guarded(v2.SYSTEM_PROMPT).splitlines()
+    different = [(a, b) for a, b in zip(before, after, strict=True) if a != b]
+    assert len(different) == 1
+    assert "누르지 않는다" in different[0][0] and "승인을 묻는다" in different[0][1]
 
 
 def test_limits_model_and_report_format(options):
@@ -250,6 +259,72 @@ def test_run_task_raises_when_there_is_no_result():
     ask = fake_ask([init()], error=ResultError("죽었어요"))
     with pytest.raises(ResultError):
         asyncio.run(v2.run_task("과제", object(), log=lambda line: None, ask=ask))
+
+
+@pytest.mark.parametrize("with_guard", [False, True])
+def test_run_on_site_always_closes_browser(monkeypatch, with_guard):
+    events, ask = [], fake_ask(normal_run())
+
+    class Worker:
+        site = MARKET
+
+        def __init__(self, site, open_browser, make_guard):
+            events.append(make_guard)
+
+        def start(self):
+            events.append("start")
+
+        def close(self):
+            events.append("close")
+
+    monkeypatch.setattr(v2, "BrowserWorker", Worker)
+    make_guard = (lambda browser: None) if with_guard else None
+    run = v2.run_on_site("과제", MARKET, MODEL, make_guard=make_guard, log=lambda line: None, ask=ask)
+    assert run.result.stop == "done"
+    assert events == [make_guard, "start", "close"]
+    assert ("승인을 묻는다" in ask.options.system_prompt) is with_guard
+
+    with pytest.raises(ResultError):
+        v2.run_on_site("과제", MARKET, MODEL, log=lambda line: None, ask=fake_ask([], error=ResultError("죽음")))
+    assert events[-1] == "close"
+
+
+def test_main_asks_in_the_terminal(monkeypatch):
+    seen = {}
+
+    def fake_run(task, site, model, make_guard, **kwargs):
+        seen["guard"] = make_guard("브라우저")
+        return v2.collect_result(normal_run())
+
+    monkeypatch.setattr(v2, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(v2, "run_on_site", fake_run)
+    monkeypatch.setenv("MODEL_DEV", MODEL)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    v2.main(["과제"])
+    assert seen["guard"].approve.func is terminal_approve
+
+
+def test_cancel_stops_waiting_for_approval_before_cleanup():
+    """Ctrl+C를 누르면 SDK가 정리를 시작하기 전에 승인 창부터 닫는다. 뒤늦은 y로 실제 예약이 된 적이 있다."""
+    stopping, at_cleanup = threading.Event(), []
+
+    async def ask(prompt, options):
+        try:
+            yield init()
+            await asyncio.Event().wait()
+        finally:
+            at_cleanup.append(stopping.is_set())
+
+    async def go():
+        work = v2.run_task("과제", None, log=lambda line: None, ask=ask)
+        task = asyncio.create_task(v2.until_stopped(work, stopping))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        await task
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(go())
+    assert at_cleanup == [True]
 
 
 # ---------- 명령줄 ----------

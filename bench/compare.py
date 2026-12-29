@@ -11,12 +11,12 @@
 - 사이트마다 프로세스 하나가 차례로 돌린다. 같은 DB를 두 실행이 함께 쓰면 채점할 수 없다.
 - v1과 v2를 번갈아 먼저 돌린다. 시간에는 브라우저, SDK, MCP 서버가 켜지는 시간도 들어간다.
 - v1의 Langfuse 트레이싱은 끈다 (v2에는 없으므로).
+- Guard는 끄고 돌린다 (6-4와 같은 조건). 6-4 때 v2는 MCP 서버를 별도 프로세스로 돌렸다.
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import os
 import re
@@ -174,8 +174,7 @@ def run_v2(site: Site, model: str, instruction: str) -> tuple[RunResult, dict[st
                     usage.update(message.usage or {})
                 yield message
 
-    options = v2.build_options(site, model)
-    run = asyncio.run(v2.run_task(instruction, options, log=lambda line: None, ask=ask))
+    run = v2.run_on_site(instruction, site, model, log=lambda line: None, ask=ask)
     return run.result, {
         "turns": run.turns,
         "cost": run.cost,

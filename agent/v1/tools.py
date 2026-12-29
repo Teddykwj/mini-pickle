@@ -76,13 +76,21 @@ class ToolOutput:
 class Toolbox:
     """도구 묶음. 루프는 이것을 통해서만 도구 목록을 얻고, 도구를 실행한다."""
 
-    def __init__(self, tools: list[Tool], secrets: Collection[str] = ()) -> None:
+    def __init__(
+        self,
+        tools: list[Tool],
+        secrets: Collection[str] = (),
+        guard: Callable[[str, dict[str, Any]], str | None] | None = None,
+    ) -> None:
         """도구 목록을 받아 이름으로 찾을 수 있게 담아 둔다.
 
         secrets는 도구 결과에 나오면 안 되는 값이다 (`execute`가 가린다).
 
+        guard는 도구를 실행하기 직전에 불린다 (7단계 `Guard.check`). None을 돌려주면 실행하고, 글을 돌려주면 막는다.
+
         이름이 겹치는 도구가 있으면 ValueError를 낸다.
         """
+        self._guard = guard
         self._secrets = tuple(secrets)
         self._tools: dict[str, Tool] = {}
         for tool in tools:
@@ -105,6 +113,8 @@ class Toolbox:
         - 성공: `ToolOutput(content=str(결과))`. 결과가 문자열이 아니면 `str()`로 바꾼다.
         - 없는 도구 이름: `ToolOutput(content="알 수 없는 도구: 이름", is_error=True)`
         - 실행 중 예외 (입력 인자가 틀린 경우 포함): `ToolOutput(content="에러: 예외 메시지", is_error=True)`
+        - guard가 막음: `ToolOutput(content=guard가 준 글, is_error=True)`. 도구는 실행하지 않는다.
+        - guard에서 예외: 실행 중 예외와 똑같이 다룬다. 판단하지 못했으면 실행하지 않는다 (fail-closed).
         - 어느 경우든 content에서 비밀값을 `[가림]`으로 바꾼다. 모델이 보는 도구 결과는 모두 여기를 지난다.
         """
         output = self._run(name, tool_input)
@@ -116,6 +126,8 @@ class Toolbox:
             return ToolOutput(content=f"알 수 없는 도구: {name}", is_error=True)
 
         try:
+            if self._guard is not None and (refusal := self._guard(name, tool_input)) is not None:
+                return ToolOutput(content=refusal, is_error=True)
             result = tool.func(**tool_input)
         except Exception as error:  # 어떤 실패든 모델에게 알리고 루프는 계속 돈다
             return ToolOutput(content=f"에러: {error}", is_error=True)

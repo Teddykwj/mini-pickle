@@ -30,11 +30,13 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from typing import Annotated, Any
 
+from claude_agent_sdk import McpSdkServerConfig
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from agent.guard.guard import Guard
 from agent.v1.browser import Browser
 from agent.v1.browser_tools import browser_tools
 from agent.v1.run import make_toolbox
@@ -67,6 +69,7 @@ class BrowserWorker:
         site: Site,
         open_browser: Callable[[], AbstractContextManager[Browser]] = lambda: Browser(headless=True),
         log_in: Callable[[Browser, Site], None] = login,
+        make_guard: Callable[[Browser], Guard] | None = None,
     ) -> None:
         """아직 아무것도 열지 않는다. 테스트에서는 open_browser와 log_in에 가짜를 넣는다.
 
@@ -74,10 +77,13 @@ class BrowserWorker:
             site: 로그인할 사이트. 허용 도메인과 가릴 비밀번호도 여기서 나온다.
             open_browser: `with` 문에 쓸 브라우저를 만든다. 기본은 화면 없는 Chromium.
             log_in: v1의 `login(browser, site)`.
+            make_guard: 열린 브라우저로 Guard를 만든다. 승인 함수는 브라우저 스레드에서 불린다 (이벤트 루프는 멈추지
+                않는다). None이면 확인하지 않는다 (실험과 테스트용).
         """
         self.site = site
         self._open_browser = open_browser
         self._log_in = log_in
+        self._make_guard = make_guard
         self._pool: ThreadPoolExecutor | None = None
         self._browser_cm: AbstractContextManager[Browser] | None = None
         self._toolbox: Toolbox | None = None
@@ -97,7 +103,8 @@ class BrowserWorker:
             self._browser_cm = self._open_browser()
             browser = self._browser_cm.__enter__()
             self._log_in(browser, self.site)
-            self._toolbox = make_toolbox(browser, self.site)
+            guard = None if self._make_guard is None else self._make_guard(browser)
+            self._toolbox = make_toolbox(browser, self.site, guard)
 
         try:
             self._pool.submit(open_and_log_in).result()
@@ -202,11 +209,25 @@ def create_server(worker: BrowserWorker) -> MCPServer:
     return server
 
 
+def sdk_config(server: MCPServer) -> McpSdkServerConfig:
+    """이 서버를 Agent SDK와 **같은 프로세스**에서 돌리는 설정 (D-017).
+
+    승인 함수를 바로 넘기려면 같은 프로세스여야 한다. SDK는 저수준 `Server`를 받는데 MCPServer가 공개해 주지 않아서
+    비공개 속성을 꺼낸다. mcp 버전을 올려 이름이 바뀌면 여기만 고친다 (테스트가 알려 준다).
+    """
+    return {"type": "sdk", "name": server.name, "instance": server._lowlevel_server}
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """`--site`(기본 market), `--headed`(브라우저 창을 띄워서 지켜보기)."""
+    """`--site`(기본 market), `--headed`(브라우저 창을 띄워서 지켜보기), `--allow-input`(입력을 미리 허락).
+
+    stdio 서버는 사용자에게 승인을 물을 방법이 없다. 그래서 확정(L3)은 늘 거부하고, 입력(L2)은
+    `--allow-input`을 줬을 때만 허락한다.
+    """
     parser = argparse.ArgumentParser(description="mini-pickle 브라우저 MCP 서버 (stdio)")
     parser.add_argument("--site", choices=SITES, default="market", help="로그인할 사이트")
     parser.add_argument("--headed", action="store_true", help="브라우저 창을 띄운다")
+    parser.add_argument("--allow-input", action="store_true", help="글자 입력과 장바구니 담기를 미리 허락한다")
     return parser.parse_args(argv)
 
 
@@ -218,7 +239,11 @@ def main(argv: list[str] | None = None) -> None:
     - stdout에 아무것도 출력하지 않는다 (모듈 설명의 "조심할 것").
     """
     args = parse_args(argv)
-    worker = BrowserWorker(SITES[args.site], open_browser=lambda: Browser(headless=not args.headed))
+    worker = BrowserWorker(
+        SITES[args.site],
+        open_browser=lambda: Browser(headless=not args.headed),
+        make_guard=lambda browser: Guard(browser, approve=None, allow_input=args.allow_input),
+    )
     worker.start()
     try:
         create_server(worker).run("stdio")

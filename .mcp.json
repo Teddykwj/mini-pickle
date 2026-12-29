@@ -9,7 +9,8 @@
         "-m",
         "mcp_servers.browser_server",
         "--site",
-        "market"
+        "market",
+        "--allow-input"
       ],
       "env": {}
     }
