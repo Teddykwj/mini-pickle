@@ -64,12 +64,24 @@ def test_screen_outside_allowed_site_is_not_shown(toolbox, browser):
     assert toolbox.execute("snapshot", {}).is_error
 
 
-# ---------- 도구 6개 ----------
+def test_site_is_checked_again_after_reading(toolbox, browser):
+    """사람이 창에서 옮긴 주소는 화면을 읽는 동안에야 알게 된다."""
+
+    def observe():
+        browser.url = "https://evil.test/"
+        return "바깥 화면"
+
+    browser.observe = observe
+    output = toolbox.execute("snapshot", {})
+    assert output.is_error and "바깥 화면" not in output.content
+
+
+# ---------- 도구 7개 ----------
 
 
 def test_tool_names_and_schemas(toolbox):
     params = toolbox.params()
-    assert [p["name"] for p in params] == ["navigate", "snapshot", "click", "type", "select", "done"]
+    assert [p["name"] for p in params] == ["navigate", "snapshot", "click", "type", "select", "handoff_to_user", "done"]
     for param in params:
         schema = param["input_schema"]
         assert schema["type"] == "object"

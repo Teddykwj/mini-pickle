@@ -106,6 +106,9 @@ class FakeBrowser:
         if self.error is not None:
             raise self.error
 
+    def catch_up(self) -> None:
+        """진짜는 사람이 창에서 한 일을 따라잡는다. 가짜의 url은 늘 최신이다."""
+
     def goto(self, url: str) -> None:
         self._act("goto", url)
         self.url = url

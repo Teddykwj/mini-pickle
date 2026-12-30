@@ -63,9 +63,11 @@ class Target:
 class Decision:
     level: Level
     reason: str  # 사람과 모델이 읽을 짧은 이유
+    handoff: bool = False  # True면 막는 데서 끝내지 않고 사람에게 넘긴다 (보안문자, D-018)
 
 
-READ_TOOLS = ("navigate", "snapshot", "done")
+# handoff_to_user가 여기 없으면 모르는 도구라서 "사람을 불러도 될까요?"를 승인받게 된다.
+READ_TOOLS = ("navigate", "snapshot", "handoff_to_user", "done")
 
 # POST지만 확정이 아닌 것. 정확히 이 주소이고 같은 사이트일 때만 L2로 내린다.
 INPUT_PATHS = ("/cart/add", "/cart/remove", "/logout")
@@ -89,6 +91,7 @@ def classify(tool: str, page_url: str, target: Target | None = None) -> Decision
     도구
     1. READ_TOOLS → READ
     2. type → target이 비밀번호 칸(type="password")이거나 보안문자 칸(CAPTCHA_WORDS)이면 BLOCKED, 아니면 INPUT
+       보안문자 칸일 때만 handoff=True. 비밀번호는 사람에게 넘기지 않는다 (8단계 금고가 맡는다)
     3. select → INPUT
     4. click이 아닌 모르는 도구 → CONFIRM
 
@@ -96,6 +99,9 @@ def classify(tool: str, page_url: str, target: Target | None = None) -> Decision
 
     click한 요소
     5. 폼을 보내는 버튼 (method가 있음)
+       0. fields에 이름이 CAPTCHA_WORDS이고 값이 빈(공백뿐인) 칸이 있음 → BLOCKED, handoff=True (7-3)
+          가장 먼저 본다. 어차피 통과하지 못할 폼이라, 승인부터 물으면 쓸모없는 승인이 된다.
+          값이 채워져 있으면 사람이 푼 것이다. 아래 규칙을 그대로 따른다 (예약 확정이면 여전히 CONFIRM).
        a. text나 label에 DANGER_WORDS → CONFIRM
        b. method가 "get" → READ (검색, 필터)
        c. "post"이고 action의 host가 page_url과 같고 path가 INPUT_PATHS에 있음 → INPUT
@@ -121,12 +127,14 @@ def _classify_type(target: Target) -> Decision:
     if target.type == "password":
         return Decision(Level.BLOCKED, "비밀번호 칸")
     if _has_word(CAPTCHA_WORDS, target.label, target.name):
-        return Decision(Level.BLOCKED, "보안문자 칸")
+        return Decision(Level.BLOCKED, "보안문자 칸", handoff=True)
     return Decision(Level.INPUT, "글자 입력")
 
 
 def _classify_click(page_url: str, target: Target) -> Decision:
     if target.method:  # 누르면 폼을 보낸다
+        if any(_has_word(CAPTCHA_WORDS, name) and not value.strip() for name, value in target.fields):
+            return Decision(Level.BLOCKED, "보안문자 칸이 비어 있음", handoff=True)
         if _has_word(DANGER_WORDS, target.text, target.label):
             return Decision(Level.CONFIRM, "확정하는 버튼")
         if target.method == "get":

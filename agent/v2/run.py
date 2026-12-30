@@ -8,7 +8,7 @@ v1에서 직접 짠 것(루프, tool_use와 tool_result 짝 맞추기, 비용 �
 설계 결정 (D-015)
 - 비용은 v1과 같은 `.env`의 API 키로 낸다. 키가 있으면 SDK는 Claude Code 로그인보다 키를 먼저 쓴다.
 - 내 컴퓨터의 Claude Code 설정, CLAUDE.md, 스킬, 다른 MCP 서버가 섞이지 않게 격리한다.
-- 기본 도구(Bash, Read 등)는 모두 끄고 내 MCP 서버의 도구 5개만 준다.
+- 기본 도구(Bash, Read 등)는 모두 끄고 내 MCP 서버의 도구 6개만 준다.
 - MCP 서버는 같은 프로세스에서 돌린다. Guard가 터미널에서 승인을 물을 수 있게 하려고 바꿨다 (D-017).
 - v1의 done 대신 `output_format`으로 `{success, summary}` 보고를 받는다.
 
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import threading
 from collections.abc import AsyncGenerator, Callable, Coroutine
@@ -51,7 +52,7 @@ from claude_agent_sdk import (
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
 
-from agent.guard.guard import Guard, ask_until, terminal_approve
+from agent.guard.guard import Guard, ask_until, terminal_approve, terminal_handoff
 from agent.v1.browser import Browser
 from agent.v1.loop import RunResult, Step
 from agent.v1.run import guarded
@@ -117,7 +118,7 @@ def build_options(
     | model, system_prompt | 인자 | |
     | tools | [] | 기본 도구를 모두 끈다. allowed_tools만으로는 꺼지지 않는다 |
     | mcp_servers | SERVER_NAME 하나, 같은 프로세스 | Guard가 승인 함수를 바로 부를 수 있게 (D-017) |
-    | allowed_tools | TOOL_PREFIX + MCP_TOOLS 5개 | SDK는 묻지 않는다. 위험한 행동은 Guard가 묻는다 |
+    | allowed_tools | TOOL_PREFIX + MCP_TOOLS 6개 | SDK는 묻지 않는다. 위험한 행동은 Guard가 묻는다 |
     | permission_mode | "dontAsk" | 허용 목록에 없으면 묻지 않고 거절한다 |
     | setting_sources, skills | [], [] | 내 설정과 스킬을 읽지 않는다. None은 "모두 읽기"다 |
     | strict_mcp_config | True | `.mcp.json` 같은 다른 MCP 서버를 읽지 않는다 |
@@ -361,6 +362,7 @@ def main(argv: list[str] | None = None) -> None:
 
     - MODEL_DEV나 ANTHROPIC_API_KEY가 없으면 SystemExit으로 안내한다. 키가 없으면 SDK가 조용히
       Claude Code 로그인(구독)으로 넘어가서 비용 비교가 틀어진다. 키의 **값**은 출력하지 않는다.
+    - 사람에게 넘기는 것은 `--headed`일 때만 된다. 창이 없으면 사람이 할 수 있는 일이 없다.
     """
     args = parse_args(argv)
     load_dotenv()
@@ -373,19 +375,31 @@ def main(argv: list[str] | None = None) -> None:
     print(f"모델: {model} | 사이트: {site.name} | 과제: {args.task}")
     stopping = threading.Event()
     approve = partial(terminal_approve, ask=ask_until(stopping))
+    handoff = partial(terminal_handoff, ask=ask_until(stopping)) if args.headed else None
+    guards: list[Guard] = []
+
+    def make_guard(browser: Browser) -> Guard:
+        guards.append(Guard(browser, approve=approve, handoff=handoff))
+        return guards[-1]
+
     try:
         run = run_on_site(
             args.task,
             site,
             model,
-            make_guard=lambda browser: Guard(browser, approve=approve),
+            make_guard=make_guard,
             max_turns=args.max_turns,
             headed=args.headed,
             ask=query,
             stopping=stopping,
         )
     except KeyboardInterrupt:
-        raise SystemExit("\n[중단됨] 승인하지 않은 행동은 실행하지 않았어요.") from None
+        # Ctrl+C로 브라우저가 먼저 죽으면, 끝날 때 asyncio가 Playwright 내부의 연결 끊김을 에러로 찍는다
+        logging.getLogger("asyncio").setLevel(logging.CRITICAL)
+        message = "\n[중단됨] 에이전트는 승인받지 않은 행동을 실행하지 않았어요."
+        if any(guard.handoffs for guard in guards):
+            message += " 창에서 직접 한 일(예약, 결제 등)은 남아 있을 수 있으니 사이트에서 확인하세요."
+        raise SystemExit(message) from None
     print(run.result.final_text)
     print(format_summary(run))
 

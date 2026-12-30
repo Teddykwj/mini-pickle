@@ -1,7 +1,7 @@
 """브라우저 도구: 3단계 Browser를 2단계 Tool로 감싸서 모델에게 준다.
 
 설계 결정 (D-007)
-- 도구는 6개뿐이다: navigate, snapshot, click, type, select, done (select는 D-013에서 추가). 모델이 할 수 있는 일이 이 목록으로 제한된다.
+- 도구는 7개뿐이다: navigate, snapshot, click, type, select, handoff_to_user, done (select는 D-013, handoff_to_user는 D-018에서 추가). 모델이 할 수 있는 일이 이 목록으로 제한된다.
 - navigate, click, type, select는 동작한 뒤의 새 화면(`browser.observe()`)을 함께 돌려준다.
   모델이 매번 snapshot을 따로 부르지 않아도 되고, 이전 화면을 보고 판단하는 일도 막는다.
 - 허용한 사이트(allowed_hosts) 밖으로는 가지 못하고, 밖의 화면 내용은 모델에게 보여 주지 않는다.
@@ -15,10 +15,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from typing import Any
 from urllib.parse import urlsplit
 
+from agent.guard.guard import NO_HANDOFF
 from agent.v1.browser import Browser, BrowserError
 from agent.v1.tools import Tool
 
@@ -39,8 +40,17 @@ def is_allowed(url: str, allowed_hosts: Collection[str]) -> bool:
     return parts.scheme in ("http", "https") and host in allowed_hosts
 
 
-def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool]:
-    """모델에게 줄 도구 6개를 이 순서로 만든다.
+def cannot_hand_off(reason: str) -> str:
+    """넘길 사람이 없을 때 handoff_to_user가 돌려주는 안내."""
+    return NO_HANDOFF.format(reason=reason)
+
+
+def browser_tools(
+    browser: Browser,
+    allowed_hosts: Collection[str],
+    hand_off: Callable[[str], str] = cannot_hand_off,
+) -> list[Tool]:
+    """모델에게 줄 도구 7개를 이 순서로 만든다.
 
     | 이름 | 입력 (모두 필수) | 하는 일 | 돌려주는 것 |
     |---|---|---|---|
@@ -49,23 +59,32 @@ def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool
     | click | ref: string | `browser.click_ref(ref)` | 새 화면 |
     | type | ref: string, text: string | `browser.fill_ref(ref, text)` | 새 화면 |
     | select | ref: string, option: string | `browser.select_ref(ref, option)` | 새 화면 |
+    | handoff_to_user (7-3) | reason: string | `hand_off(reason)` | 그 안내 글 |
     | done | success: boolean, summary: string | 아무 동작도 안 함 (`ends_run=True`) | 짧은 확인 문구 |
 
     - navigate의 주소가 허용되지 않으면 `goto`를 부르지 않고 BrowserError. 허용한 호스트를 메시지에 적는다.
     - 화면을 돌려주기 전에 `browser.url`이 허용한 사이트인지 확인한다. 링크를 눌러 밖으로 나갔으면
       화면 내용 대신 BrowserError를 내고 "navigate로 돌아오라"고 안내한다.
+    - handoff_to_user는 Guard가 없어도 목록에 있다. 도구 목록이 조건마다 다르면 실험(7-4)을 비교할 수 없다.
+      설명서에는 언제 부르는지(보안문자처럼 사람만 할 수 있는 일)와 언제 부르지 않는지(결제나 예약 승인은
+      프로그램이 따로 묻는다)를 적는다. 화면은 돌려주지 않는다. 모델이 snapshot으로 다시 본다.
     - 에러는 잡지 않는다. `Toolbox.execute`가 is_error tool_result로 바꿔 준다.
     - description은 모델이 보는 유일한 설명서다. 언제 쓰는지, ref는 최신 화면의 번호를 쓴다는 점,
       done의 success는 화면에서 확인했을 때만 true라는 점을 적는다.
     """
     allowed = ", ".join(allowed_hosts)
 
-    def screen() -> str:
+    def check_site() -> None:
         if not is_allowed(browser.url, allowed_hosts):
             raise BrowserError(
                 f"허용되지 않은 사이트로 나와서 화면을 보여 주지 않아요. navigate로 돌아오세요. 허용한 사이트: {allowed}"
             )
-        return browser.observe()
+
+    def screen() -> str:
+        check_site()
+        content = browser.observe()
+        check_site()  # 사람이 창에서 옮긴 것은 화면을 읽고 나서야 url에 반영된다
+        return content
 
     def navigate(url: str) -> str:
         if not is_allowed(url, allowed_hosts):
@@ -124,6 +143,14 @@ def browser_tools(browser: Browser, allowed_hosts: Collection[str]) -> list[Tool
                 option={"type": "string", "description": "고를 항목의 이름. 화면의 option에 적힌 그대로"},
             ),
             select,
+        ),
+        Tool(
+            "handoff_to_user",
+            "보안문자나 본인 인증처럼 사람만 할 수 있는 일을 사용자에게 넘기고, 끝날 때까지 기다린다. "
+            "그 일만 부탁한다. 그 뒤의 버튼은 사용자에게 눌러 달라고 하지 말고, 돌아온 뒤 네가 누른다. "
+            "결제나 예약 확정의 승인을 받으려고 부르지 않는다. 승인은 버튼을 누를 때 프로그램이 따로 묻는다.",
+            _schema(reason={"type": "string", "description": "사용자가 직접 해야 하는 일 한 가지를 짧게. 사용자에게 그대로 보인다"}),
+            hand_off,
         ),
         Tool(
             "done",

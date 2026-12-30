@@ -20,9 +20,9 @@ from collections.abc import Callable
 
 from dotenv import load_dotenv
 
-from agent.guard.guard import Guard, terminal_approve
+from agent.guard.guard import Guard, terminal_approve, terminal_handoff
 from agent.v1.browser import Browser
-from agent.v1.browser_tools import browser_tools
+from agent.v1.browser_tools import browser_tools, cannot_hand_off
 from agent.v1.llm import LLM
 from agent.v1.loop import RunResult, run_agent
 from agent.v1.sites import SAUCEDEMO, SITES, Site, login
@@ -72,8 +72,9 @@ def make_toolbox(browser: Browser, site: Site, guard: Guard | None = None) -> To
 
     guard를 주면 도구마다 실행 직전에 확인한다. 주지 않으면 확인하지 않는다 (실험과 테스트용).
     """
+    hand_off = cannot_hand_off if guard is None else guard.hand_off
     return Toolbox(
-        browser_tools(browser, site.allowed_hosts),
+        browser_tools(browser, site.allowed_hosts, hand_off),
         secrets=[site.password],
         guard=None if guard is None else guard.check,
     )
@@ -135,6 +136,8 @@ def _format_cost(llm: LLM) -> str:
 def main() -> None:
     """인자 읽기 → .env와 MODEL_DEV 확인 → 브라우저 열기 → 로그인 → run_task → 요약 출력.
 
+    `--headless`면 사람이 볼 창이 없으므로 Guard에 handoff를 주지 않는다.
+
     MODEL_DEV가 없으면 chat.py처럼 SystemExit으로 안내한다. 중간에 실패해도 요약(비용)은 볼 수 있으면 좋다.
     """
     args = parse_args()
@@ -150,7 +153,8 @@ def main() -> None:
     with Browser(headless=args.headless) as browser:
         login(browser, site)
         try:
-            guard = Guard(browser, approve=terminal_approve)
+            handoff = None if args.headless else terminal_handoff
+            guard = Guard(browser, approve=terminal_approve, handoff=handoff)
             result = run_task(
                 llm, browser, args.task, max_steps=args.max_steps, tracer=tracer, site=site, guard=guard
             )

@@ -35,7 +35,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, Playwright, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from agent.guard.policy import Target
+from agent.guard.policy import CAPTCHA_WORDS, Target
 
 DEFAULT_TIMEOUT_MS = 5_000
 ERROR_PAGE_WAIT_MS = 2_000  # 실패한 이동 뒤 오류 페이지를 기다리는 최대 시간
@@ -44,6 +44,7 @@ SETTLE_QUIET_MS = 300  # 스냅샷이 이만큼 안 변하면 화면이 안정�
 SETTLE_POLL_MS = 50  # 스냅샷을 다시 찍는 간격
 SETTLE_LIMIT_MS = 3_000  # 계속 변하는 화면(시계, 광고)이라도 이만큼만 기다린다
 REF_PATTERN = re.compile(r"(f\d+)?e\d+")  # e95. 페이지를 옮겨 다니거나 iframe 안이면 f1e2처럼 앞이 붙는다
+TEXTBOX_LINE = re.compile(r"""^(\s*)- '?textbox "((?:[^"\\]|\\.)*)".*?:(?= |$)""")  # 들여쓰기, 이름
 GOTO_ATTEMPTS = 3  # 이동이 앞선 이동에 끊겼을 때 다시 시도하는 최대 횟수
 
 
@@ -75,6 +76,35 @@ DESCRIBE_JS = """el => {
     page_text: clean(main.innerText).slice(0, 2000),
   };
 }"""
+
+
+
+def mask_captcha(snapshot: str) -> str:
+    """스냅샷에서 보안문자 칸에 든 값을 `[가림]`으로 바꾼다. 빈 칸과 다른 줄은 그대로 둔다.
+
+    사람이 푼 뒤의 화면을 찍으면 답이 그대로 나온다 (직접 확인한 줄):
+        - textbox "보안문자" [active] [ref=e3]: "4729"   →   - textbox "보안문자" [active] [ref=e3]: [가림]
+
+    - textbox 줄이고, 따옴표 안의 이름에 `CAPTCHA_WORDS`(policy.py)가 있고, 뒤에 값이 있을 때만 바꾼다.
+    - `- text: 보안문자` 같은 이름표나 `- img "보안문자 그림"`은 바꾸지 않는다.
+    - 칸에 placeholder가 있으면 값이 다음 줄에 `- text: "4729"`로 따로 나온다. 그것도 가린다.
+    """
+    lines = []
+    inside: int | None = None  # 보안문자 칸 안의 줄을 보는 중이면 그 칸의 들여쓰기
+    for line in snapshot.split("\n"):
+        indent = len(line) - len(line.lstrip())
+        if inside is not None and indent > inside:
+            if line.lstrip().startswith("- text:"):
+                line = f"{line[:indent]}- text: [가림]"
+        else:
+            inside = None
+            box = TEXTBOX_LINE.match(line)
+            if box and any(word in box[2].lower() for word in CAPTCHA_WORDS):
+                inside = indent
+                if line[box.end() :].strip():
+                    line = f"{box[0]} [가림]"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 class BrowserError(Exception):
@@ -164,6 +194,24 @@ class Browser:
         """현재 주소. 8단계 금고가 "등록된 사이트에서만 비밀번호 입력"을 확인할 때도 쓴다."""
         return self.page.url
 
+    def catch_up(self) -> None:
+        """사람을 기다리는 동안 창에서 일어난 일을 따라잡는다. 부르고 나면 `url`이 실제 주소와 같다.
+
+        동기 Playwright는 파이썬이 `input()`에서 기다리는 동안 브라우저의 소식을 받지 못한다. 그래서 사람이 창에서
+        페이지를 옮겨도 `url`은 옛 주소다. 그대로 화면을 읽으면 허용하지 않은 사이트의 내용이 모델에게 간다 (직접 확인).
+
+        - 페이지에 무엇이든 물어보면 밀린 소식이 처리된다 (`page.evaluate("location.href")`로 확인했다).
+        - 이동하는 중이면 `page.wait_for_load_state()`로 기다린다. Playwright 예외는 BrowserError로 감싼다.
+        """
+        for attempt in (1, 2):
+            try:
+                self.page.evaluate("location.href")
+                self.page.wait_for_load_state()
+                return
+            except PlaywrightError as error:  # 묻는 순간 이동하면 한 번은 실패할 수 있다
+                if attempt == 2:
+                    raise BrowserError(f"브라우저 창의 상태를 확인하지 못했어요: {_first_line(error)}") from error
+
     def goto(self, url: str) -> None:
         """주소로 이동하고 페이지가 뜰 때까지 기다린다.
 
@@ -241,6 +289,7 @@ class Browser:
         - 기다리기: 스냅샷을 짧은 간격으로 다시 찍어서 `SETTLE_QUIET_MS` 동안 같으면 끝낸다.
           계속 변해도 `SETTLE_LIMIT_MS`가 지나면 마지막 것을 돌려준다 (에러 아님).
           saucedemo에서 클릭 직후 바로 읽으면 새 화면이 0/10, 이렇게 기다리면 10/10이었다.
+        - 돌려주기 전에 `mask_captcha`를 거친다 (7-3).
         """
         started = unchanged_since = time.monotonic()
         screen = self._ref_snapshot()
@@ -255,7 +304,7 @@ class Browser:
             if latest != screen:
                 screen = latest
                 unchanged_since = time.monotonic()
-        return f"URL: {self.url}\n\n{screen}"
+        return f"URL: {self.url}\n\n{mask_captcha(screen)}"
 
     def click_ref(self, ref: str) -> None:
         """`observe()`에 나온 번호의 요소를 클릭한다. 번호는 선택자 `aria-ref=e95`로 찾는다.

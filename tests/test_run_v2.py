@@ -98,7 +98,7 @@ def options():
 def test_only_my_mcp_tools_are_available(options):
     assert options.tools == []  # None이면 Bash, Read 같은 기본 도구가 켜진다
     assert options.allowed_tools == [
-        f"mcp__browser__{name}" for name in ("navigate", "snapshot", "click", "type", "select")
+        f"mcp__browser__{name}" for name in ("navigate", "snapshot", "click", "type", "select", "handoff_to_user")
     ]
     assert options.permission_mode == "dontAsk"
 

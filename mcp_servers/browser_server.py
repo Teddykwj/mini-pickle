@@ -6,7 +6,7 @@ Claude Code나 v2 에이전트(Agent SDK)가 이 서버를 따로 실행해서 �
 
 설계 결정 (D-014)
 - mcp 2.x의 `MCPServer`를 쓴다 (1.x의 `FastMCP`가 이름을 바꾼 것).
-- 도구는 5개: navigate, snapshot, click, type, select. v1의 done은 빠진다.
+- 도구는 6개: navigate, snapshot, click, type, select, handoff_to_user. v1의 done은 빠진다.
   done은 브라우저 동작이 아니라 "에이전트가 끝낸다"는 신호라서 에이전트 쪽(v2)에 둔다.
 - 로그인은 서버가 시작할 때 `--site`로 한다. 비밀번호는 서버 프로세스 안에만 있고,
   모델은 로그인 도구도 비밀번호도 보지 못한다. 8단계 금고가 이 자리를 대신한다.
@@ -43,7 +43,8 @@ from agent.v1.run import make_toolbox
 from agent.v1.sites import SITES, Site, login
 from agent.v1.tools import Toolbox, ToolOutput
 
-MCP_TOOLS = ("navigate", "snapshot", "click", "type", "select")
+# stdio 서버에서 handoff_to_user는 늘 "넘길 수 없다"고 답한다 (Guard에 handoff를 주지 않는다)
+MCP_TOOLS = ("navigate", "snapshot", "click", "type", "select", "handoff_to_user")
 
 SNAPSHOT_DESCRIPTION = (
     "지금 화면을 읽는다. 처음 시작할 때와 번호가 맞지 않는다는 에러가 났을 때 쓴다. "
@@ -156,7 +157,7 @@ async def call_tool(worker: BrowserWorker, name: str, arguments: dict[str, Any])
 
 
 def create_server(worker: BrowserWorker) -> MCPServer:
-    """worker를 쓰는 MCP 서버를 만들고 도구 5개를 등록한다. 브라우저는 열지 않는다.
+    """worker를 쓰는 MCP 서버를 만들고 도구 6개를 등록한다. 브라우저는 열지 않는다.
 
     - 입력 스키마는 함수의 타입 힌트에서 만들어진다. 입력칸 설명은 `Annotated[str, Field(description=...)]`.
     - 설명서는 v1에서 가져온다. snapshot만 MCP용으로 바꾼다 (Claude Code에는 "시작 화면"이 주어지지 않는다).
@@ -205,6 +206,12 @@ def create_server(worker: BrowserWorker) -> MCPServer:
         option: Annotated[str, Field(description=describe("select", "option"))],
     ) -> str:
         return await call_tool(worker, "select", {"ref": ref, "option": option})
+
+    @server.tool(name="handoff_to_user", description=v1["handoff_to_user"].description, structured_output=False)
+    async def handoff_to_user(
+        reason: Annotated[str, Field(description=describe("handoff_to_user", "reason"))],
+    ) -> str:
+        return await call_tool(worker, "handoff_to_user", {"reason": reason})
 
     return server
 

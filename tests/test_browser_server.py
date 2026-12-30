@@ -104,7 +104,8 @@ def test_tools_are_v1_tools_without_done(worker):
             return (await client.list_tools()).tools
 
     tools = {tool.name: tool for tool in asyncio.run(go())}
-    assert tuple(tools) == MCP_TOOLS  # done은 에이전트 쪽에 둔다
+    assert tuple(tools) == MCP_TOOLS
+    assert MCP_TOOLS == ("navigate", "snapshot", "click", "type", "select", "handoff_to_user")  # done은 에이전트 쪽에 둔다
     assert "shop.test" in tools["navigate"].description  # v1 설명서 그대로, 허용 사이트 포함
     assert "시작 화면은 과제와 함께" not in tools["snapshot"].description  # MCP용 설명
     assert set(tools["type"].input_schema["required"]) == {"ref", "text"}
@@ -205,6 +206,8 @@ def test_guard_runs_on_the_browser_thread_and_blocks(browser):
     threads = []
 
     class NoGuard:
+        hand_off = None
+
         def __init__(self, opened):
             assert opened is browser
 
@@ -243,6 +246,7 @@ def test_stdio_server_never_confirms(monkeypatch, extra, allowed):
     monkeypatch.setattr(browser_server, "BrowserWorker", Worker)
     monkeypatch.setattr(browser_server, "create_server", lambda worker: Server())
     browser_server.main(["--site", "market", *extra])
+    assert made["guard"]._handoff is None
     assert made["guard"].approve is None and made["guard"]._input_allowed is allowed
 
 
