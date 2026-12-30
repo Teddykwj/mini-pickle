@@ -305,7 +305,7 @@ uv run playwright install chromium
 **할 일**
 - [x] `agent/guard/policy.py`: `classify(tool_call, page_context) -> level` (버튼 텍스트, URL, 폼 action 기반 규칙)
 - [x] `agent/guard/guard.py`: `Toolbox.execute` 직전에 끼워 v1과 v2에 함께 적용. L3이면 터미널에서 `y/n` 승인 (UI는 10단계에서). hook은 번호만 받아서 쓰지 않는다 (D-017)
-- [ ] `handoff_to_user(reason)` 도구: 보안문자를 만나면 멈추고 사람에게 넘김
+- [x] `handoff_to_user(reason)` 도구: 보안문자를 만나면 멈추고 사람에게 넘김. 모델이 부르지 않아도 코드가 감지한다 (D-018)
 - [ ] 비교 실험: 위험 과제 7개 × 3회
   - A: 프롬프트로만 "결제 전에 물어봐"
   - B: Guard 적용
